@@ -2173,7 +2173,7 @@ The dates are illustrative. The gates are not.
 
 **Tasks, in order:**
 
-- [ ] 6.1 **Scale.** The final k6 matrix and E5 scale-out (1, 2 and 4 instances); pprof-driven optimisation (pipelining, pool sizing, batching). *Includes E2 at the design load (50,000 users polling every 3 s) with k6 on a separate machine, and the join p99 SLO, deferred from M2 on 2026-10-02.*
+- [ ] 6.1 **Scale.** The final k6 matrix and E5 scale-out (1, 2 and 4 instances); pprof-driven optimisation (pipelining, pool sizing, batching). *Includes E2 at the design load (50,000 users polling every 3 s) with k6 on a separate machine, and the join p99 SLO, deferred from M2 on 2026-10-02. Prepared on 2026-12-10, after a design review: the stack can run replicas (`make up-scaled REPLICAS=4`), and every replica is reached, scraped and within PostgreSQL's connection budget (P61 to P65 in the progress log).*
 - [ ] 6.2 **Results.** A results README with hardware and method; the capacity model (section 3) updated with measured numbers.
 - [ ] 6.3 **Security pass.** A Trivy image scan in CI, `govulncheck`, a review of the section 11 threat model, and dependency upgrades (`make deps-upgrade`, then every test and experiment).
 - [ ] 6.4 **Packaging.** Every ADR complete; the architecture diagram; demo video v2; two blog posts (for example "How I proved zero oversells" and "Surviving lost payment webhooks").
