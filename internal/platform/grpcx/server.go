@@ -32,7 +32,16 @@ type ServerConfig struct {
 	// the services that may call it. A method that is not listed is refused
 	// to everyone: access is denied by default.
 	Allow map[string][]string
+	// MaxConnectionAge is how long a client connection may live before the
+	// server asks the client to reconnect (default 30 s; gRPC adds up to 10%
+	// jitter). Reconnecting makes the client resolve the service's name
+	// again, so its calls reach replicas started after it connected.
+	MaxConnectionAge time.Duration
 }
+
+// connectionAgeGrace is how long calls still running on a connection the
+// server has asked to end may take to finish.
+const connectionAgeGrace = 10 * time.Second
 
 type callerKey struct{}
 
@@ -58,11 +67,18 @@ func withCaller(ctx context.Context, caller string) context.Context {
 // health service (always reported SERVING; readiness lives on the admin
 // port). Register the API, then run it with Serve.
 func NewServer(cfg ServerConfig, reg prometheus.Registerer, log *slog.Logger) *grpc.Server {
+	if cfg.MaxConnectionAge <= 0 {
+		cfg.MaxConnectionAge = 30 * time.Second
+	}
 	m := newServerMetrics(reg)
 	srv := grpc.NewServer(
 		grpc.StatsHandler(otelgrpc.NewServerHandler()),
 		grpc.ChainUnaryInterceptor(recovery(log), observe(m, log), authenticate(cfg), requireDeadline()),
 		grpc.KeepaliveEnforcementPolicy(keepalive.EnforcementPolicy{MinTime: 10 * time.Second, PermitWithoutStream: true}),
+		grpc.KeepaliveParams(keepalive.ServerParameters{
+			MaxConnectionAge:      cfg.MaxConnectionAge,
+			MaxConnectionAgeGrace: connectionAgeGrace,
+		}),
 	)
 	hs := health.NewServer()
 	healthpb.RegisterHealthServer(srv, hs)

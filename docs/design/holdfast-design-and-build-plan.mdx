@@ -1436,6 +1436,8 @@ message CreateIntentResponse { string intent_id = 1; string checkout_url = 2; }
 
 Every gRPC call carries a deadline (for example 800 ms) and trace context. Servers check `ctx.Err()` before doing expensive work, so abandoned requests stop consuming resources.
 
+Clients balance calls over every replica: they use `round_robin` over the addresses DNS returns for the service (gRPC's default, `pick_first`, would send every call to one replica), and servers end each connection after 30 seconds (`MaxConnectionAge`), so clients resolve the name again and reach replicas added since they connected.
+
 ---
 
 ## 11. Security and abuse prevention

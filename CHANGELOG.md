@@ -6,6 +6,17 @@ the milestone tags in the design plan (`docs/design/`, section 17.1).
 
 ## [Unreleased]
 
+Preparing the stack to run several replicas of a service, as experiment E5
+(task 6.1) needs. Found in a design review before Phase 6.
+
+### Fixed
+
+- **gRPC calls reach every replica** (P61): clients used gRPC's default
+  policy, `pick_first`, so booking-svc and queue-svc sent every call to one
+  inventory-svc and one payment-svc replica, however many ran. Clients now
+  use `round_robin`, and servers end each connection after 30 s
+  (`MaxConnectionAge`) so clients resolve again and find new replicas.
+
 ## [0.5.0] - 2026-10-21
 
 Hardened (milestone M5, build plan Phase 5): HoldFast survives its

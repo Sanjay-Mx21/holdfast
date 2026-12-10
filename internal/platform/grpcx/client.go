@@ -14,7 +14,8 @@ import (
 
 // ClientConfig configures a connection to another HoldFast service.
 type ClientConfig struct {
-	// Target is the server address, for example "inventory:7070".
+	// Target is the server address, for example "inventory:7070". It is
+	// resolved with DNS, and calls are balanced over every address returned.
 	Target string
 	// Tokens signs this service's tokens for the callee.
 	Tokens *authn.ServiceTokenSource
@@ -29,7 +30,8 @@ type ClientConfig struct {
 }
 
 // Dial returns a connection (lazily established) with tracing, service
-// tokens, a default deadline and bounded retries.
+// tokens, a default deadline, bounded retries, and calls balanced over every
+// address the target resolves to.
 func Dial(cfg ClientConfig) (*grpc.ClientConn, error) {
 	if cfg.Target == "" || cfg.Tokens == nil {
 		return nil, fmt.Errorf("grpcx: a client needs a target and a token source")
@@ -40,31 +42,42 @@ func Dial(cfg ClientConfig) (*grpc.ClientConn, error) {
 	if cfg.MaxAttempts < 1 {
 		cfg.MaxAttempts = 3
 	}
-	opts := append([]grpc.DialOption{
+	opts := []grpc.DialOption{
 		grpc.WithTransportCredentials(insecure.NewCredentials()),
 		grpc.WithStatsHandler(otelgrpc.NewClientHandler()),
 		grpc.WithPerRPCCredentials(tokenCredentials{cfg.Tokens}),
 		grpc.WithChainUnaryInterceptor(defaultDeadline(cfg.Timeout)),
-	}, cfg.Options...)
-	if cfg.MaxAttempts > 1 {
-		opts = append(opts, grpc.WithDefaultServiceConfig(retryPolicy(cfg.MaxAttempts)))
-	} else {
+		grpc.WithDefaultServiceConfig(serviceConfig(cfg.MaxAttempts)),
+	}
+	if cfg.MaxAttempts == 1 {
 		opts = append(opts, grpc.WithDisableRetry()) // gRPC's retry policy needs at least 2 attempts
 	}
-	conn, err := grpc.NewClient(cfg.Target, opts...)
+	conn, err := grpc.NewClient(cfg.Target, append(opts, cfg.Options...)...)
 	if err != nil {
 		return nil, fmt.Errorf("grpcx: dial %s: %w", cfg.Target, err)
 	}
 	return conn, nil
 }
 
-// retryPolicy retries UNAVAILABLE (the server could not be reached or was
-// shutting down) with exponential backoff. Other codes are answers, and are
-// returned as they are.
-func retryPolicy(attempts int) string {
-	return fmt.Sprintf(`{"methodConfig": [{"name": [{}], "retryPolicy": {
+// serviceConfig is the client's default service config.
+//
+// round_robin spreads calls over every address the target resolves to: with
+// Compose's DNS, every replica of the service. gRPC's default, pick_first,
+// would send every call to the first replica it reached. The DNS answer is
+// read again when a connection ends, which the servers cause every
+// MaxConnectionAge, so replicas added later get calls too.
+//
+// With more than one attempt, UNAVAILABLE (the server could not be reached
+// or was shutting down) is retried with exponential backoff. Other codes are
+// answers, and are returned as they are.
+func serviceConfig(attempts int) string {
+	const balance = `"loadBalancingConfig": [{"round_robin": {}}]`
+	if attempts < 2 {
+		return `{` + balance + `}`
+	}
+	return fmt.Sprintf(`{%s, "methodConfig": [{"name": [{}], "retryPolicy": {
 		"maxAttempts": %d, "initialBackoff": "0.05s", "maxBackoff": "0.5s",
-		"backoffMultiplier": 2, "retryableStatusCodes": ["UNAVAILABLE"]}}]}`, attempts)
+		"backoffMultiplier": 2, "retryableStatusCodes": ["UNAVAILABLE"]}}]}`, balance, attempts)
 }
 
 func defaultDeadline(d time.Duration) grpc.UnaryClientInterceptor {

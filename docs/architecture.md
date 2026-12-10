@@ -54,6 +54,10 @@ inventory-svc and payment-svc on `:7070`), internal network only, through
 `internal/platform/grpcx`: service-token authentication with a per-method
 allowlist, required deadlines, tracing and metrics on the server; tokens, an
 800 ms default deadline and bounded retries of `UNAVAILABLE` on the client.
+Clients spread calls over every replica (`round_robin` over the addresses
+DNS returns), and servers end each connection after 30 s
+(`MaxConnectionAge`, with 10 s for calls in flight), so clients resolve the
+name again and a replica started later gets its share within about a minute.
 
 Locally, `compose.yaml` runs PostgreSQL 18, Valkey 9.1 (a primary, a replica
 and three Sentinels, task 5.2), a one-shot migration
