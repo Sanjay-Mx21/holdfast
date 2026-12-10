@@ -195,6 +195,29 @@ every state change is one conditional statement.
 
 Migrations are embedded SQL applied by `holdfastctl migrate` (ADR 0003).
 
+**Connection budget.** Each service caps its pool per replica
+(`POSTGRES_MAX_CONNS` in `compose.yaml`; the default, 20, is for services
+that set none), and PostgreSQL allows 300 connections
+(`max_connections`). Scaling a service out multiplies its share, so the
+budget is written down:
+
+| Service | Pool per replica | Why that size | Replicas in E5 | At most |
+|---|---|---|---|---|
+| booking-svc | 20 | Requests, the saga, the outbox relay, deadline scans | 4 | 80 |
+| payment-svc | 20 | Intents, webhooks, the poller, the reconciler, the outbox relay | 1 | 20 |
+| auth-svc | 10 | Sign-in requests, one short statement each | 1 | 10 |
+| queue-svc | 4 | One connection holds the admission leaders' advisory locks (P39); readiness | 4 | 16 |
+| auditor | 4 | Its checks run one after another | 1 | 4 |
+| **Services** | | | | **130** |
+
+That leaves about 170 for tools run from the host (`make e1` opens up to 64,
+`make itest` a pool per test package), `holdfastctl`, postgres-exporter and
+a psql session. A leader holds one connection from its service's pool for
+as long as it leads (admission, each outbox relay, the reconciler), so a
+pool needs room for its leaders plus the work around them. In production,
+PgBouncer would multiplex request traffic, but in session mode for those
+leaders: transaction pooling cannot keep a session's advisory lock.
+
 **Contracts** (from Phase 3). Service-to-service APIs and event payloads are
 Protobuf, in one Buf workspace (`buf.yaml`, `proto/`): `holdfast.inventory.v1`
 (inventory-svc's internal gRPC API) and `holdfast.events.v1` (the Kafka event

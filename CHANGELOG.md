@@ -33,6 +33,13 @@ Preparing the stack to run several replicas of a service, as experiment E5
   replica started later and kept a stale address for a container that came
   back with a new one. It now resolves through Docker's DNS every 5 s
   (`server ... resolve`), and starts even while a name does not resolve.
+- **PostgreSQL connections are budgeted** (P64): every pool defaulted to
+  20 connections, so the five services that use PostgreSQL already filled
+  its default limit of 100, and four replicas of queue-svc and booking-svc
+  could ask for 220. Pools are now sized per service
+  (`POSTGRES_MAX_CONNS`: booking-svc and payment-svc 20, auth-svc 10,
+  queue-svc and the auditor 4), PostgreSQL allows 300, and the budget is in
+  `docs/architecture.md`.
 
 ## [0.5.0] - 2026-10-21
 
