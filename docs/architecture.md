@@ -72,6 +72,10 @@ door, the role a CDN plays in production:
   paths to inventory-svc, `/v1/bookings` and the event catalog
   (`/v1/events`, `/v1/events/{id}`) to booking-svc, and `/v1/auth/*` to
   auth-svc; any other `/v1/` path, admin paths included, is a 404;
+- finds each service through Docker's DNS, read again every 5 s
+  (`resolver`, `server ... resolve`), and spreads requests over every
+  replica; a replica started later, or a container back with a new
+  address, is used without restarting the edge;
 - serves the web app (`/`, everything outside `/v1/`) from the `web`
   container, caching pages for a minute and hashed assets for a year, keyed
   by path alone, so one cached page serves every event; the catalog is

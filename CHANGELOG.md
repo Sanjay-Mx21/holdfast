@@ -28,6 +28,11 @@ Preparing the stack to run several replicas of a service, as experiment E5
   (`dns_sd_configs`), one target per replica. "Units available" (mission
   control and the inventory dashboard) counts each event once instead of
   adding up every replica's value.
+- **The edge follows replicas as they come and go** (P63): NGINX resolved
+  each service's name once, at start-up, so it never sent requests to a
+  replica started later and kept a stale address for a container that came
+  back with a new one. It now resolves through Docker's DNS every 5 s
+  (`server ... resolve`), and starts even while a name does not resolve.
 
 ## [0.5.0] - 2026-10-21
 

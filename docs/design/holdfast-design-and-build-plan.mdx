@@ -1299,8 +1299,11 @@ Mismatches are counted in `holdfast_recon_mismatch_total`. The money-safety SLO 
 proxy_cache_path /var/cache/nginx/status keys_zone=status:10m max_size=64m inactive=30s use_temp_path=off;
 limit_req_zone $binary_remote_addr zone=per_ip:20m rate=10r/s;
 
+resolver 127.0.0.11 valid=5s ipv6=off;   # Docker's DNS: every replica, read again every 5 s
+
 upstream queue_svc {
-  server queue-svc:8080;
+  zone queue_svc 64k;                     # shared memory for the addresses resolve finds
+  server queue:8080 resolve;
   keepalive 64;
 }
 
