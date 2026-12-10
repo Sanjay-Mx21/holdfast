@@ -65,6 +65,15 @@ job, Kafka 4.3 (KRaft, with a one-shot topic job and Redpanda Console),
 inventory-svc, queue-svc, booking-svc, payment-svc, mockpsp, the NGINX edge, Prometheus, Grafana, the
 OpenTelemetry Collector and Jaeger.
 
+`make up-scaled REPLICAS=4` runs several replicas of queue-svc,
+inventory-svc and booking-svc (experiment E5). `compose.scale.yaml` removes
+those services' host ports, since a host port can belong to one container
+only. Every replica is still reached: buyers' requests through the edge,
+gRPC calls through `grpcx`'s balancing, and scrapes by Prometheus, which
+finds each replica (section 9); the replicas fit PostgreSQL's connection
+budget (section 6). Scripts that read a service's host port
+(`loadtest/e2/run.sh`, `chaos/`) assume one replica of each service.
+
 **The edge** (`deploy/nginx/nginx.conf`, host port 8088) is the buyers' front
 door, the role a CDN plays in production:
 

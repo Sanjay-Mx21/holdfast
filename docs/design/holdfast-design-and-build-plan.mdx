@@ -1784,6 +1784,7 @@ Topics are created explicitly by `make topics`, because auto-creation is disable
 | `make build` | Binaries into `./bin` |
 | `make keys` | Dev admission-token key pair in `.local/keys` |
 | `make infra`, `make up`, `make down`, `make clean` | Compose lifecycle |
+| `make up-scaled REPLICAS=4` | The stack with several replicas of queue-svc, inventory-svc and booking-svc (`compose.scale.yaml`, for E5) |
 | `make migrate` | Applies migrations to the local database |
 | `make event`, `make token` | Creates and provisions an event; mints a dev admission token |
 | `make run-inventory` | Runs inventory-svc on the host using `.env` |

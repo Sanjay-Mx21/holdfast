@@ -11,6 +11,10 @@ Preparing the stack to run several replicas of a service, as experiment E5
 
 ### Added
 
+- **`make up-scaled REPLICAS=4`** (P65): runs several replicas of
+  queue-svc, inventory-svc and booking-svc for E5. `compose.scale.yaml`
+  removes their host ports, which stopped a second replica from starting
+  ("port is already allocated").
 - **`ServiceMissing`** alert (P62): a HoldFast service with no replica
   running has no scrape target, so `ServiceDown` cannot see it; 16 alert
   rules now, each with a test.
