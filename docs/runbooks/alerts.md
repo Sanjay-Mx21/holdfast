@@ -22,6 +22,7 @@ are inhibited: they are the breaker's consequences.
 | `AuditorStale` | page | No auditor check for 2 minutes | RB-AUD-4 |
 | `ReconcilerStale` | ticket | No reconciliation pass for 15 minutes | RB-AUD-4 |
 | `ServiceDown` | page | A scrape target unreachable for a minute | below |
+| `ServiceMissing` | page | A HoldFast service with no replica running, for a minute | below |
 | `OutboxLagHigh` | page | An outbox's oldest event waited over 30 s, for a minute | below |
 | `ConsumerLagHigh` | page | A consumer group over 500 messages behind for 2 minutes | below |
 | `MessagesDeadLettered` | page | A message went to a dead-letter topic | RB-3 (`saga.md`) |
@@ -38,6 +39,16 @@ service that keeps restarting usually says why in its last log lines
 (configuration, a dependency at start). Valkey's nodes are scraped through
 redis_exporter, so a dead Valkey node shows as `redis_up 0`, not here:
 `ValkeyReplicaMissing` and the services' readiness cover it.
+
+## `ServiceMissing`
+
+Prometheus finds HoldFast's services through Docker's DNS, one target per
+running replica (`deploy/prometheus/prometheus.yml`). When every replica of
+a service has stopped, the name resolves to nothing: the service has no
+target and no `up` series, so `ServiceDown` cannot fire, and this alert
+does. `docker compose ps -a <service>` shows whether its containers exited
+or were never started; then read their last log lines, as for
+`ServiceDown`.
 
 ## `OutboxLagHigh`
 

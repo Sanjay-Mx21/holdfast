@@ -94,6 +94,23 @@ groups:
           description: "Prometheus cannot scrape {{ $labels.instance }}: the process is down or its admin port unreachable."
           runbook: docs/runbooks/alerts.md
 
+      - alert: ServiceMissing
+        # Prometheus finds HoldFast's services through DNS (one target per
+        # replica, deploy/prometheus/prometheus.yml). A service with no
+        # replica running leaves no target, and so no up series for
+        # ServiceDown to see.
+        expr: >-
+          absent(up{job="inventory"}) or absent(up{job="queue"}) or absent(up{job="booking"})
+          or absent(up{job="payment"}) or absent(up{job="mockpsp"}) or absent(up{job="auth"})
+          or absent(up{job="auditor"})
+        for: 1m
+        labels:
+          severity: page
+        annotations:
+          summary: "{{ $labels.job }} has no replica running"
+          description: "Prometheus finds no {{ $labels.job }} container to scrape: every replica has stopped, or none was started."
+          runbook: docs/runbooks/alerts.md
+
       - alert: OutboxLagHigh
         expr: max by (schema) (holdfast_outbox_lag_seconds) > 30
         for: 1m

@@ -9,6 +9,12 @@ the milestone tags in the design plan (`docs/design/`, section 17.1).
 Preparing the stack to run several replicas of a service, as experiment E5
 (task 6.1) needs. Found in a design review before Phase 6.
 
+### Added
+
+- **`ServiceMissing`** alert (P62): a HoldFast service with no replica
+  running has no scrape target, so `ServiceDown` cannot see it; 16 alert
+  rules now, each with a test.
+
 ### Fixed
 
 - **gRPC calls reach every replica** (P61): clients used gRPC's default
@@ -16,6 +22,12 @@ Preparing the stack to run several replicas of a service, as experiment E5
   inventory-svc and one payment-svc replica, however many ran. Clients now
   use `round_robin`, and servers end each connection after 30 s
   (`MaxConnectionAge`) so clients resolve again and find new replicas.
+- **Prometheus scrapes every replica** (P62): fixed targets such as
+  `inventory:9090` reached one replica per scrape, whichever DNS returned,
+  mixing their counters. Prometheus now finds each service through DNS
+  (`dns_sd_configs`), one target per replica. "Units available" (mission
+  control and the inventory dashboard) counts each event once instead of
+  adding up every replica's value.
 
 ## [0.5.0] - 2026-10-21
 
