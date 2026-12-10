@@ -604,7 +604,7 @@
       "id": 11,
       "type": "stat",
       "title": "Units available",
-      "description": "Units neither held nor sold, as inventory-svc last saw them.",
+      "description": "Units neither held nor sold, as inventory-svc last saw them (the highest any replica reports, per event).",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -653,7 +653,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(holdfast_inventory_available{event=~\"$event\"})",
+          "expr": "sum(max by (event) (holdfast_inventory_available{event=~\"$event\"}))",
           "legendFormat": ""
         }
       ]

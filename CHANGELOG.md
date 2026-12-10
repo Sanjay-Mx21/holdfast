@@ -6,6 +6,45 @@ the milestone tags in the design plan (`docs/design/`, section 17.1).
 
 ## [Unreleased]
 
+Preparing the stack to run several replicas of a service, as experiment E5
+(task 6.1) needs. Found in a design review before Phase 6.
+
+### Added
+
+- **`make up-scaled REPLICAS=4`** (P65): runs several replicas of
+  queue-svc, inventory-svc and booking-svc for E5. `compose.scale.yaml`
+  removes their host ports, which stopped a second replica from starting
+  ("port is already allocated").
+- **`ServiceMissing`** alert (P62): a HoldFast service with no replica
+  running has no scrape target, so `ServiceDown` cannot see it; 16 alert
+  rules now, each with a test.
+
+### Fixed
+
+- **gRPC calls reach every replica** (P61): clients used gRPC's default
+  policy, `pick_first`, so booking-svc and queue-svc sent every call to one
+  inventory-svc and one payment-svc replica, however many ran. Clients now
+  use `round_robin`, and servers end each connection after 30 s
+  (`MaxConnectionAge`) so clients resolve again and find new replicas.
+- **Prometheus scrapes every replica** (P62): fixed targets such as
+  `inventory:9090` reached one replica per scrape, whichever DNS returned,
+  mixing their counters. Prometheus now finds each service through DNS
+  (`dns_sd_configs`), one target per replica. "Units available" (mission
+  control and the inventory dashboard) counts each event once instead of
+  adding up every replica's value.
+- **The edge follows replicas as they come and go** (P63): NGINX resolved
+  each service's name once, at start-up, so it never sent requests to a
+  replica started later and kept a stale address for a container that came
+  back with a new one. It now resolves through Docker's DNS every 5 s
+  (`server ... resolve`), and starts even while a name does not resolve.
+- **PostgreSQL connections are budgeted** (P64): every pool defaulted to
+  20 connections, so the five services that use PostgreSQL already filled
+  its default limit of 100, and four replicas of queue-svc and booking-svc
+  could ask for 220. Pools are now sized per service
+  (`POSTGRES_MAX_CONNS`: booking-svc and payment-svc 20, auth-svc 10,
+  queue-svc and the auditor 4), PostgreSQL allows 300, and the budget is in
+  `docs/architecture.md`.
+
 ## [0.5.0] - 2026-10-21
 
 Hardened (milestone M5, build plan Phase 5): HoldFast survives its
