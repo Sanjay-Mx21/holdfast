@@ -51,14 +51,14 @@ type config struct {
 	// text costs money, and international ones far more).
 	OTPCountryCodes []string `env:"OTP_COUNTRY_CODES" envSeparator:"," envDefault:"91"`
 	// DevSMSInbox serves the mock SMS inbox at GET /v1/auth/dev/inbox, so the
-	// code can be read in development. Never in production.
+	// code can be read in development. Only in development and test (P71).
 	DevSMSInbox bool `env:"DEV_SMS_INBOX" envDefault:"false"`
 }
 
 func (c *config) Validate() error {
 	errs := []error{cfgpkg.ValidateAll(c.Service, c.HTTP, c.Postgres)}
-	if len(c.PhonePepper) < 32 {
-		errs = append(errs, errors.New("PHONE_PEPPER must be at least 32 characters"))
+	if err := c.Service.CheckSecret("PHONE_PEPPER", c.PhonePepper); err != nil {
+		errs = append(errs, err)
 	}
 	if c.AccessTTL < time.Minute || c.AccessTTL > time.Hour {
 		errs = append(errs, errors.New("ACCESS_TTL must be between 1m and 1h"))
@@ -80,8 +80,8 @@ func (c *config) Validate() error {
 			errs = append(errs, fmt.Errorf("OTP_COUNTRY_CODES: %q is not a calling code (1 to 3 digits, no +)", cc))
 		}
 	}
-	if c.Service.Environment == "production" && c.DevSMSInbox {
-		errs = append(errs, errors.New("DEV_SMS_INBOX must not be enabled in production: anyone could read sign-in codes"))
+	if c.DevSMSInbox && !c.Service.AllowsDevSettings() {
+		errs = append(errs, errors.New("DEV_SMS_INBOX must not be enabled outside development and test: anyone could read sign-in codes"))
 	}
 	return errors.Join(errs...)
 }

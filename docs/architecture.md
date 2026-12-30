@@ -354,9 +354,9 @@ stores every 15 seconds and publishes the number of violations of each
 - queue-svc and booking-svc identify buyers by those access tokens
   (`authn.RequireUser`), verified against auth-svc's JWKS
   (`ACCESS_JWKS_URL`); a token that fails is refused, with no fallback. With
-  `DEV_IDENTITY=true` (development and load tests only; refused in
-  production) a request without a token may name its buyer in
-  `X-Dev-User-Id`.
+  `DEV_IDENTITY=true` (development and load tests only; refused outside
+  development and test, P71) a request without a token may name its buyer
+  in `X-Dev-User-Id`.
 - The policy windows (`internal/policy`) use the access token's `role` and
   `vrf` (verified) claims: verified buyers only, and no agents, until each
   window ends. A development-header caller is never verified. Every sale
@@ -384,7 +384,12 @@ stores every 15 seconds and publishes the number of violations of each
 - IDs are canonicalised to lower-case hyphenated UUIDs before they become
   Valkey keys, so user input cannot inject key syntax (`{`, `}`, `|`).
 - Secrets are read from the environment and removed from it after loading.
-  Images are distroless and run as a non-root user.
+  Each must be at least 32 characters, and outside development and test a
+  placeholder from the repository (`dev-only`, `change-me`, `example`, as in
+  `compose.yaml`'s fallbacks) is refused, so a deployment cannot start on a
+  public secret (task 6.3, P72). Development-only settings (`DEV_IDENTITY`,
+  `DEV_SMS_INBOX`, `POW_DIFFICULTY=0`) are refused the same way, staging
+  included (P71). Images are distroless and run as a non-root user.
 
 ## 9. Observability
 

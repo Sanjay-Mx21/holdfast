@@ -30,7 +30,7 @@ const ChallengeCookie = "hf_otp"
 // HandlerConfig tunes the HTTP layer.
 type HandlerConfig struct {
 	// DevInbox serves the mock SMS inbox at GET /v1/auth/dev/inbox
-	// (development only; refused in production by the config).
+	// (development and test only; refused elsewhere by the config).
 	DevInbox *Inbox
 }
 

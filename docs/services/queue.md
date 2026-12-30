@@ -59,7 +59,7 @@ Cache-Control: no-store
   about 1 to 2 s: the design's target. This is an estimate; real phones have
   not been measured yet. The time varies a lot from one challenge to the
   next, since the work is a lottery.
-- With `POW_DIFFICULTY=0` (development and load tests; refused in production)
+- With `POW_DIFFICULTY=0` (development and load tests; refused outside development and test)
   the answer is `{"required":false}` and joins need no proof.
 - An honest limit: proof of work raises the cost of automation, but it does
   not stop a determined, well-funded attacker. It is one layer, with rate
@@ -82,7 +82,7 @@ a new one).
 
 The caller is the signed-in buyer: an auth-svc access token in
 `Authorization: Bearer` (`docs/services/auth.md`), verified against
-auth-svc's published keys. With `DEV_IDENTITY=true` (never in production),
+auth-svc's published keys. With `DEV_IDENTITY=true` (development and test only),
 a request without a token may name its buyer in `X-Dev-User-Id` instead; the
 E2 load test does, to simulate 50,000 buyers.
 
@@ -590,7 +590,7 @@ required (admission leader election). Service settings:
 | `AIMD_COOLDOWN` | `5s` | Least time between two halvings (at least `PRESSURE_INTERVAL`) |
 | `AIMD_STEP` | `0.05` | Increase per second while healthy, as a fraction of the event's rate (at least 1 a second) |
 | `AIMD_FLOOR` | `0.05` | Lowest rate while backing off, as a fraction of the event's rate (at least 1 a second) |
-| `POW_DIFFICULTY` | `18` | Proof-of-work bits at normal load; `0` turns proof of work off (refused in production) |
+| `POW_DIFFICULTY` | `18` | Proof-of-work bits at normal load; `0` turns proof of work off (refused outside development and test) |
 | `POW_MAX_DIFFICULTY` | `22` | Most bits during a surge (up to 30) |
 | `POW_SURGE_RATE` | `200` | Challenges per second, per replica, above which the difficulty rises |
 | `POW_CHALLENGE_TTL` | `2m` | Lifetime of a challenge (10s to 10m) |

@@ -179,11 +179,12 @@ defined in `internal/platform/config` and `internal/platform/otel`.
 | `OTP_RESEND_AFTER` | `30s` | Minimum time between codes for a phone |
 | `OTP_MAX_PER_HOUR` | `5` | Codes per phone per hour |
 | `OTP_COUNTRY_CODES` | `91` | Calling codes that sign-in codes are sent to, comma-separated, without `+` (P70) |
-| `DEV_SMS_INBOX` | `false` | Serve the mock SMS inbox (refused in production) |
+| `DEV_SMS_INBOX` | `false` | Serve the mock SMS inbox (refused outside development and test, P71) |
 
 Locally, Compose maps the public port to 8086 and the admin port to 9096.
 Compose's `PHONE_PEPPER` is a development placeholder that `.env` can
-override.
+override; outside development and test, auth-svc refuses to start with it
+(P72).
 
 ## Metrics
 

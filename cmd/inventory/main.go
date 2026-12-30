@@ -69,8 +69,8 @@ func (c *config) Validate() error {
 	if c.SweepBatch < 1 || c.SweepBatch > 10_000 {
 		errs = append(errs, errors.New("SWEEP_BATCH must be between 1 and 10000"))
 	}
-	if len(c.AdminToken) < 32 {
-		errs = append(errs, errors.New("ADMIN_TOKEN must be at least 32 characters"))
+	if err := c.Service.CheckSecret("ADMIN_TOKEN", c.AdminToken); err != nil {
+		errs = append(errs, err)
 	}
 	if len(c.AdmissionPublicKeyFiles) == 0 && c.AdmissionJWKSURL == "" {
 		errs = append(errs, errors.New("set ADMISSION_JWKS_URL, ADMISSION_PUBLIC_KEY_FILES, or both"))

@@ -79,6 +79,13 @@ security pass (task 6.3).
   on this site.
 - **Codes go only to allowed countries** (P70): `OTP_COUNTRY_CODES` (91 by
   default) stops bots having texts sent to costly international numbers.
+- **Development settings only in development and test** (P71):
+  `DEV_IDENTITY`, `DEV_SMS_INBOX` and `POW_DIFFICULTY=0` were refused only
+  when `ENVIRONMENT` was `production`, so a staging stack could run with
+  them. They are now refused everywhere but development and test.
+- **No deployment on the repository's placeholder secrets** (P72): outside
+  development and test, a secret containing `dev-only`, `change-me` or
+  `example` (as `compose.yaml`'s fallbacks do) stops the service starting.
 
 ## [0.5.0] - 2026-10-21
 

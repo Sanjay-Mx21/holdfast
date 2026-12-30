@@ -81,8 +81,8 @@ func (c *config) Validate() error {
 	if u, err := url.ParseRequestURI(c.PSPBaseURL); err != nil || (u.Scheme != "http" && u.Scheme != "https") {
 		errs = append(errs, errors.New("PSP_BASE_URL must be an http(s) URL"))
 	}
-	if len(c.PSPWebhookSecret) < 32 {
-		errs = append(errs, errors.New("PSP_WEBHOOK_SECRET must be at least 32 characters"))
+	if err := c.Service.CheckSecret("PSP_WEBHOOK_SECRET", c.PSPWebhookSecret); err != nil {
+		errs = append(errs, err)
 	}
 	if c.WebhookTolerance < 30*time.Second || c.WebhookTolerance > time.Hour {
 		errs = append(errs, errors.New("WEBHOOK_TOLERANCE must be between 30s and 1h"))
