@@ -20,6 +20,7 @@ const _ = grpc.SupportPackageIsVersion9
 
 const (
 	PaymentService_CreateIntent_FullMethodName = "/holdfast.payment.v1.PaymentService/CreateIntent"
+	PaymentService_GetIntent_FullMethodName    = "/holdfast.payment.v1.PaymentService/GetIntent"
 	PaymentService_GetPressure_FullMethodName  = "/holdfast.payment.v1.PaymentService/GetPressure"
 )
 
@@ -33,7 +34,8 @@ const (
 //
 // Errors are gRPC status codes with a google.rpc.ErrorInfo reason:
 // INVALID_REQUEST (INVALID_ARGUMENT), INTENT_CONFLICT (FAILED_PRECONDITION:
-// the booking already has an intent for another amount), PSP_UNAVAILABLE
+// the booking already has an intent for another amount), INTENT_NOT_FOUND
+// (NOT_FOUND: payment-svc has no such intent), PSP_UNAVAILABLE
 // (UNAVAILABLE: the payment provider cannot be reached or its circuit
 // breaker is open; retry later).
 type PaymentServiceClient interface {
@@ -42,6 +44,11 @@ type PaymentServiceClient interface {
 	// later call for the same booking returns the same intent and URL, so
 	// booking-svc can retry it freely.
 	CreateIntent(ctx context.Context, in *CreateIntentRequest, opts ...grpc.CallOption) (*CreateIntentResponse, error)
+	// GetIntent returns payment-svc's own record of an intent: its booking,
+	// amount and status. booking-svc checks every captured-payment event
+	// against it before it confirms a booking, so a message on the bus alone
+	// can never sell a ticket (P67). It never calls the provider.
+	GetIntent(ctx context.Context, in *GetIntentRequest, opts ...grpc.CallOption) (*GetIntentResponse, error)
 	// GetPressure reports how the payment provider is coping, for queue-svc's
 	// admission leaders (task 5.4): the circuit breaker's state and the
 	// provider calls of the last few seconds. It never calls the provider.
@@ -60,6 +67,16 @@ func (c *paymentServiceClient) CreateIntent(ctx context.Context, in *CreateInten
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(CreateIntentResponse)
 	err := c.cc.Invoke(ctx, PaymentService_CreateIntent_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *paymentServiceClient) GetIntent(ctx context.Context, in *GetIntentRequest, opts ...grpc.CallOption) (*GetIntentResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(GetIntentResponse)
+	err := c.cc.Invoke(ctx, PaymentService_GetIntent_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -86,7 +103,8 @@ func (c *paymentServiceClient) GetPressure(ctx context.Context, in *GetPressureR
 //
 // Errors are gRPC status codes with a google.rpc.ErrorInfo reason:
 // INVALID_REQUEST (INVALID_ARGUMENT), INTENT_CONFLICT (FAILED_PRECONDITION:
-// the booking already has an intent for another amount), PSP_UNAVAILABLE
+// the booking already has an intent for another amount), INTENT_NOT_FOUND
+// (NOT_FOUND: payment-svc has no such intent), PSP_UNAVAILABLE
 // (UNAVAILABLE: the payment provider cannot be reached or its circuit
 // breaker is open; retry later).
 type PaymentServiceServer interface {
@@ -95,6 +113,11 @@ type PaymentServiceServer interface {
 	// later call for the same booking returns the same intent and URL, so
 	// booking-svc can retry it freely.
 	CreateIntent(context.Context, *CreateIntentRequest) (*CreateIntentResponse, error)
+	// GetIntent returns payment-svc's own record of an intent: its booking,
+	// amount and status. booking-svc checks every captured-payment event
+	// against it before it confirms a booking, so a message on the bus alone
+	// can never sell a ticket (P67). It never calls the provider.
+	GetIntent(context.Context, *GetIntentRequest) (*GetIntentResponse, error)
 	// GetPressure reports how the payment provider is coping, for queue-svc's
 	// admission leaders (task 5.4): the circuit breaker's state and the
 	// provider calls of the last few seconds. It never calls the provider.
@@ -111,6 +134,9 @@ type UnimplementedPaymentServiceServer struct{}
 
 func (UnimplementedPaymentServiceServer) CreateIntent(context.Context, *CreateIntentRequest) (*CreateIntentResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method CreateIntent not implemented")
+}
+func (UnimplementedPaymentServiceServer) GetIntent(context.Context, *GetIntentRequest) (*GetIntentResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetIntent not implemented")
 }
 func (UnimplementedPaymentServiceServer) GetPressure(context.Context, *GetPressureRequest) (*GetPressureResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method GetPressure not implemented")
@@ -154,6 +180,24 @@ func _PaymentService_CreateIntent_Handler(srv interface{}, ctx context.Context, 
 	return interceptor(ctx, in, info, handler)
 }
 
+func _PaymentService_GetIntent_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetIntentRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(PaymentServiceServer).GetIntent(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: PaymentService_GetIntent_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(PaymentServiceServer).GetIntent(ctx, req.(*GetIntentRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _PaymentService_GetPressure_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(GetPressureRequest)
 	if err := dec(in); err != nil {
@@ -182,6 +226,10 @@ var PaymentService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "CreateIntent",
 			Handler:    _PaymentService_CreateIntent_Handler,
+		},
+		{
+			MethodName: "GetIntent",
+			Handler:    _PaymentService_GetIntent_Handler,
 		},
 		{
 			MethodName: "GetPressure",

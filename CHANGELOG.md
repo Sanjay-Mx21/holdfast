@@ -7,9 +7,18 @@ the milestone tags in the design plan (`docs/design/`, section 17.1).
 ## [Unreleased]
 
 Preparing the stack to run several replicas of a service, as experiment E5
-(task 6.1) needs. Found in a design review before Phase 6.
+(task 6.1) needs. Found in a design review before Phase 6. Then Phase 6's
+security pass (task 6.3).
 
 ### Added
+
+- **Invariant I6, no unpaid sale** (P67): the auditor counts confirmed
+  bookings with no captured payment in the ledger, the `UnpaidSale` alert
+  pages on it, and mission control has a sixth correctness tile.
+- **payment-svc's `GetIntent`** (gRPC, booking-svc only): its own record
+  of an intent (booking, amount, status), without calling the provider.
+- **`UnverifiedCapture`** alert and runbook RB-SAGA-1 for captures the
+  saga refused; 18 alert rules now, each with a test.
 
 - **`make up-scaled REPLICAS=4`** (P65): runs several replicas of
   queue-svc, inventory-svc and booking-svc for E5. `compose.scale.yaml`
@@ -48,6 +57,17 @@ Preparing the stack to run several replicas of a service, as experiment E5
   `github.com/klauspost/compress` v1.20.2 for GO-2026-6865 and
   `golang.org/x/net` v0.64.0 for GO-2026-7051 and GO-2026-7052, which
   failed CI's security job on every pull request.
+
+### Security
+
+- **A Kafka message can no longer sell a ticket** (P67): booking-svc's
+  saga confirmed any pending booking on a `payment.captured.v1` message, so
+  whoever could write to the payment topic could book without paying. The
+  saga now asks payment-svc (`GetIntent`) and confirms only a capture whose
+  intent is the booking's, for its amount, and captured. Anything else is
+  refused for good: counted (`unverified_capture`), logged, sent to the
+  dead-letter topic, and the booking is left as it was. Without
+  `PAYMENT_GRPC_ADDR`, booking-svc now refuses every capture.
 
 ## [0.5.0] - 2026-10-21
 

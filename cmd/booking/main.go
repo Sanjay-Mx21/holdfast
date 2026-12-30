@@ -188,7 +188,9 @@ func run(ctx context.Context) error {
 	bm := booking.NewMetrics(reg)
 	// Payment intents arrive with payment-svc (task 3.9); until then bookings
 	// are created without one.
+	// The saga checks every capture with payment-svc too (P67).
 	var intents booking.Intents
+	var payments booking.Payments
 	if cfg.PaymentGRPCAddr != "" {
 		pconn, err := grpcx.Dial(grpcx.ClientConfig{
 			Target: cfg.PaymentGRPCAddr, Tokens: authn.NewServiceTokenSource(key, serviceName, "payment"),
@@ -198,10 +200,11 @@ func run(ctx context.Context) error {
 			return err
 		}
 		defer func() { _ = pconn.Close() }()
-		intents = payment.NewClient(pconn)
+		pc := payment.NewClient(pconn)
+		intents, payments = pc, pc
 		log.Info("creating payment intents over gRPC", "addr", cfg.PaymentGRPCAddr)
 	} else {
-		log.Warn("PAYMENT_GRPC_ADDR is not set: bookings are created without a payment intent")
+		log.Warn("PAYMENT_GRPC_ADDR is not set: bookings are created without a payment intent, and the saga refuses every capture")
 	}
 	inv := inventory.NewClient(conn)
 	svc := booking.NewService(pool, inv, intents, booking.Config{Grace: cfg.PaymentGrace}, bm, log)
@@ -209,7 +212,7 @@ func run(ctx context.Context) error {
 	// The saga: payment-svc's events confirm, cancel or refund bookings.
 	saga, err := kafka.NewConsumer(cfg.Kafka, serviceName, kafka.ConsumerConfig{
 		Group: booking.SagaConsumer, Topics: []string{kafka.TopicPayment},
-	}, booking.NewSaga(pool, inv, bm, log).Handle, kafka.NewMetrics(reg), log)
+	}, booking.NewSaga(pool, inv, payments, bm, log).Handle, kafka.NewMetrics(reg), log)
 	if err != nil {
 		return err
 	}

@@ -31,7 +31,7 @@ the records.
 `holdfast.payment.v1.PaymentService` (`proto/holdfast/payment/v1`) on
 `GRPC_ADDR` (`:7070`), through `internal/platform/grpcx`. Callers are
 service-token holders (`GRPC_TRUSTED_CALLERS`), each allowed its own method:
-booking-svc `CreateIntent`, queue-svc `GetPressure`.
+booking-svc `CreateIntent` and `GetIntent`, queue-svc `GetPressure`.
 
 ### `CreateIntent`
 
@@ -50,6 +50,24 @@ payment deadline). Response: `intent_id`, `checkout_url`.
 | `INVALID_ARGUMENT` | `INVALID_REQUEST` | Missing or malformed IDs, a non-positive amount, no expiry |
 | `FAILED_PRECONDITION` | `INTENT_CONFLICT` | The booking already has an intent for another amount |
 | `UNAVAILABLE` | `PSP_UNAVAILABLE` | The provider is unreachable or the breaker is open; retry |
+
+### `GetIntent` (task 6.3)
+
+Request: `intent_id`. Response: `intent_id`, `booking_id`, `amount_paise` and
+`status` (`INTENT_STATUS_CREATED`, `_CAPTURED`, `_FAILED`, `_EXPIRED`,
+`_REFUND_PENDING` or `_REFUNDED`). It reads payment-svc's own record and
+never calls the provider.
+
+booking-svc's saga calls it for every `payment.captured.v1` it is about to
+act on, and confirms the booking only if the intent is the booking's, for
+its amount, and captured (P67): a message on Kafka alone cannot sell a
+ticket. payment-svc writes the capture and its event in one transaction, so
+the record already says `CAPTURED` when the event can be read.
+
+| Code | Reason | When |
+|---|---|---|
+| `INVALID_ARGUMENT` | `INVALID_REQUEST` | `intent_id` is not a UUID |
+| `NOT_FOUND` | `INTENT_NOT_FOUND` | payment-svc has no such intent |
 
 ### `GetPressure` (task 5.4)
 

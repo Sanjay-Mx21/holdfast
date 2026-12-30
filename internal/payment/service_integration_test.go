@@ -506,6 +506,23 @@ func TestGRPCContract(t *testing.T) {
 	if _, err := c.GetPressure(ctx); grpcx.Code(err) != codes.PermissionDenied {
 		t.Fatalf("booking-svc's pressure read: %v, want PERMISSION_DENIED", err)
 	}
+
+	// GetIntent (P67): payment-svc's own record, for booking-svc only.
+	rec, err := c.GetIntent(ctx, id)
+	if err != nil || rec.ID != id || rec.BookingID != bookingID || rec.AmountPaise != 9000 || rec.Status != StatusCreated || rec.MoneyTaken() {
+		t.Fatalf("GetIntent = %+v, %v; want CREATED for 9000 paise", rec, err)
+	}
+	_, paid, order := f.intent(t, 5000)
+	f.apply(t, hook(psp.EventPaymentCaptured, order, payID(), 5000))
+	if rec, err := c.GetIntent(ctx, paid.ID); err != nil || rec.Status != StatusCaptured || !rec.MoneyTaken() {
+		t.Fatalf("GetIntent after the capture = %+v, %v; want CAPTURED", rec, err)
+	}
+	if _, err := c.GetIntent(ctx, uuid.New()); !errors.Is(err, ErrIntentNotFound) {
+		t.Fatalf("an unknown intent: %v, want ErrIntentNotFound", err)
+	}
+	if _, err := q.GetIntent(ctx, id); grpcx.Code(err) != codes.PermissionDenied {
+		t.Fatalf("queue-svc's intent read: %v, want PERMISSION_DENIED", err)
+	}
 }
 
 type fixedPressure struct{ p psp.Pressure }

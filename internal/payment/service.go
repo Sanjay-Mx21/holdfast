@@ -29,8 +29,51 @@ var (
 	ErrInvalidRequest  = errors.New("payment: invalid request")
 	ErrIntentConflict  = errors.New("payment: the booking already has an intent for another amount")
 	ErrPSPUnavailable  = errors.New("payment: the payment provider is unavailable")
+	ErrIntentNotFound  = errors.New("payment: no such intent")
 	errMissingEventRef = errors.New("payment: intent has no event ID for the ledger")
 )
+
+// Intent statuses (design doc 7.3; the payment_intents CHECK constraint).
+const (
+	StatusCreated       = "CREATED"
+	StatusCaptured      = "CAPTURED"
+	StatusFailed        = "FAILED"
+	StatusExpired       = "EXPIRED"
+	StatusRefundPending = "REFUND_PENDING"
+	StatusRefunded      = "REFUNDED"
+)
+
+// IntentRecord is payment-svc's own record of an intent, as GetIntent
+// returns it.
+type IntentRecord struct {
+	ID          uuid.UUID
+	BookingID   uuid.UUID
+	AmountPaise int64
+	Status      string
+}
+
+// MoneyTaken reports whether the provider captured the intent's payment,
+// whatever happened after: CAPTURED, REFUND_PENDING or REFUNDED.
+func (r IntentRecord) MoneyTaken() bool {
+	switch r.Status {
+	case StatusCaptured, StatusRefundPending, StatusRefunded:
+		return true
+	}
+	return false
+}
+
+// GetIntent returns the intent's record, or ErrIntentNotFound. It never
+// calls the provider.
+func (s *Service) GetIntent(ctx context.Context, id uuid.UUID) (IntentRecord, error) {
+	in, err := s.q.GetIntent(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return IntentRecord{}, ErrIntentNotFound
+	}
+	if err != nil {
+		return IntentRecord{}, fmt.Errorf("payment: read intent: %w", err)
+	}
+	return IntentRecord{ID: in.ID, BookingID: in.BookingID, AmountPaise: in.AmountPaise, Status: in.Status}, nil
+}
 
 // Provider is what payment-svc needs from the payment provider (*psp.Client).
 type Provider interface {

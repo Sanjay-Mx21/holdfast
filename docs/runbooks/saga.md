@@ -136,3 +136,30 @@ once the provider was back, `holdfastctl refund` brought the booking to
 `REFUNDED` in 30 s, most of it the provider breaker's cooldown. The money
 was back 11 minutes after the capture, inside I3's 15
 (`loadtest/results/rb4-2026-10-07T1246-974dea5.log`).
+
+## RB-SAGA-1 `UnverifiedCapture`
+
+**Symptom:** `holdfast_booking_saga_skipped_total{reason="unverified_capture"}`
+rose. The saga refused a `payment.captured.v1` event because payment-svc's
+own record of the intent does not back it (task 6.3, P67): payment-svc has
+no such intent, the intent belongs to another booking or is for another
+amount, or it was never captured. The event also went to the dead-letter
+topic, so `MessagesDeadLettered` fires with it.
+
+**Impact:** none on money or tickets. The booking stayed as it was: a
+pending one is cancelled at its deadline unless a real capture arrives.
+
+**Do not replay it** (RB-3): it would be refused again.
+
+**Do:**
+
+1. Find each one in booking-svc's logs: the error "a captured-payment event
+   that payment-svc does not back; refused" names the booking, the intent
+   and why.
+2. Compare with payment-svc: `payment.payment_intents` for the intent ID
+   and for the booking ID. A real capture for the booking under another
+   intent ID means a defect in payment-svc's events: record it as an issue.
+3. An intent payment-svc never created means something other than
+   payment-svc wrote to `holdfast.payment.v1`. Treat it as a security
+   incident: find the producer (Redpanda Console shows the message's
+   headers), and check who can reach Kafka.

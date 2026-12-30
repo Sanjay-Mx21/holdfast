@@ -1,4 +1,4 @@
-// Command auditor continuously checks HoldFast's invariants I1 to I5 from
+// Command auditor continuously checks HoldFast's invariants I1 to I6 from
 // the stores and publishes holdfast_invariant_violations{invariant}
 // (internal/auditor). It has no public API: its admin port (ADMIN_ADDR)
 // serves /metrics, /livez, /readyz, /buildz and pprof. Its PostgreSQL

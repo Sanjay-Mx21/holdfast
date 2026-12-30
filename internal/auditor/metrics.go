@@ -19,7 +19,7 @@ func NewMetrics(reg prometheus.Registerer) *Metrics {
 	m := &Metrics{
 		violations: f.NewGaugeVec(prometheus.GaugeOpts{
 			Name: "holdfast_invariant_violations",
-			Help: "Violations of each invariant (I1 no oversell, I2 no double charge, I3 money safety, I4 per-user cap, I5 no lost units) found by the latest check. Must always be 0.",
+			Help: "Violations of each invariant (I1 no oversell, I2 no double charge, I3 money safety, I4 per-user cap, I5 no lost units, I6 no unpaid sale) found by the latest check. Must always be 0.",
 		}, []string{"invariant"}),
 		drift: f.NewGaugeVec(prometheus.GaugeOpts{
 			Name: "holdfast_inventory_drift_units",

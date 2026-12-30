@@ -1032,7 +1032,7 @@
       },
       "gridPos": {
         "h": 4,
-        "w": 4,
+        "w": 3,
         "x": 0,
         "y": 27
       },
@@ -1099,8 +1099,8 @@
       },
       "gridPos": {
         "h": 4,
-        "w": 4,
-        "x": 4,
+        "w": 3,
+        "x": 3,
         "y": 27
       },
       "options": {
@@ -1166,8 +1166,8 @@
       },
       "gridPos": {
         "h": 4,
-        "w": 4,
-        "x": 8,
+        "w": 3,
+        "x": 6,
         "y": 27
       },
       "options": {
@@ -1233,8 +1233,8 @@
       },
       "gridPos": {
         "h": 4,
-        "w": 4,
-        "x": 12,
+        "w": 3,
+        "x": 9,
         "y": 27
       },
       "options": {
@@ -1300,8 +1300,8 @@
       },
       "gridPos": {
         "h": 4,
-        "w": 4,
-        "x": 16,
+        "w": 3,
+        "x": 12,
         "y": 27
       },
       "options": {
@@ -1359,6 +1359,73 @@
     {
       "id": 24,
       "type": "stat",
+      "title": "I6 no unpaid sale",
+      "description": "Published by the invariant auditor (cmd/auditor). Green at 0, red above; grey with no data means the auditor is not reporting.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 3,
+        "x": 15,
+        "y": 27
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "area",
+        "textMode": "value",
+        "justifyMode": "center"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#6e7079",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 0
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          },
+          "noValue": "no data: auditor down?"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "max(holdfast_invariant_violations{invariant=\"I6\"})",
+          "legendFormat": ""
+        }
+      ]
+    },
+    {
+      "id": 25,
+      "type": "stat",
       "title": "Reconciliation mismatches",
       "description": "Differences with the provider that need a human (payment-svc's reconciler), in the dashboard's time range.",
       "datasource": {
@@ -1367,8 +1434,8 @@
       },
       "gridPos": {
         "h": 4,
-        "w": 4,
-        "x": 20,
+        "w": 6,
+        "x": 18,
         "y": 27
       },
       "options": {
@@ -1424,7 +1491,7 @@
       ]
     },
     {
-      "id": 25,
+      "id": 26,
       "type": "timeseries",
       "title": "Outbox lag",
       "description": "Age of the oldest unpublished outbox row per service. Alert above 30 s.",
@@ -1487,7 +1554,7 @@
       ]
     },
     {
-      "id": 26,
+      "id": 27,
       "type": "timeseries",
       "title": "Kafka consumer lag",
       "description": "Messages each consumer group has yet to process.",
@@ -1534,7 +1601,7 @@
       ]
     },
     {
-      "id": 27,
+      "id": 28,
       "type": "timeseries",
       "title": "Money and late events",
       "description": "Captures whose amount differs from the intent (must be 0), and captures that arrived after cancellation.",
@@ -1590,7 +1657,7 @@
       ]
     },
     {
-      "id": 28,
+      "id": 29,
       "type": "row",
       "title": "Health: latency, errors, saturation",
       "collapsed": false,
@@ -1603,7 +1670,7 @@
       "panels": []
     },
     {
-      "id": 30,
+      "id": 31,
       "type": "timeseries",
       "title": "Latency p50 by service",
       "description": "",
@@ -1650,7 +1717,7 @@
       ]
     },
     {
-      "id": 31,
+      "id": 32,
       "type": "timeseries",
       "title": "Latency p95 by service",
       "description": "",
@@ -1697,7 +1764,7 @@
       ]
     },
     {
-      "id": 32,
+      "id": 33,
       "type": "timeseries",
       "title": "Latency p99 by service",
       "description": "Per-route detail: the service dashboards. Join SLO: p99 150 ms.",
@@ -1744,7 +1811,7 @@
       ]
     },
     {
-      "id": 29,
+      "id": 30,
       "type": "timeseries",
       "title": "Server errors (5xx share)",
       "description": "",
@@ -1793,7 +1860,7 @@
       ]
     },
     {
-      "id": 33,
+      "id": 34,
       "type": "timeseries",
       "title": "Valkey CPU",
       "description": "The primary's, from redis_exporter (works with Valkey); a failover moves it to the other node. Valkey runs commands on one thread: near 1 core is saturation.",
@@ -1866,7 +1933,7 @@
       ]
     },
     {
-      "id": 34,
+      "id": 35,
       "type": "timeseries",
       "title": "PostgreSQL load",
       "description": "From postgres-exporter. It cannot read the server's CPU, so this shows transactions per second and connections instead (the design asked for CPU).",

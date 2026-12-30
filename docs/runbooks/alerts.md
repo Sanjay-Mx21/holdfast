@@ -15,8 +15,10 @@ are inhibited: they are the breaker's consequences.
 
 | Alert | Severity | Fires when | Go to |
 |---|---|---|---|
-| `InvariantViolation` | page | An invariant (I1 to I5) is above 0 | RB-AUD-1 (`auditor.md`) |
+| `InvariantViolation` | page | An invariant (I1 to I6) is above 0 | RB-AUD-1 (`auditor.md`) |
 | `MoneySafetyBreach` | page | Money captured over 15 minutes ago is neither confirmed nor refunded (I3) | RB-AUD-2 |
+| `UnpaidSale` | page | A confirmed booking has no captured payment (I6) | RB-AUD-6 |
+| `UnverifiedCapture` | page | The saga refused a capture event that payment-svc does not back | RB-SAGA-1 (`saga.md`) |
 | `InventoryDrift` | page | Valkey offers units PostgreSQL does not have free, for 2 minutes | RB-AUD-5, then RB-INV-4 |
 | `ReconciliationNeedsAHuman` | page | The reconciler found a difference it does not repair | RB-AUD-3 |
 | `AuditorStale` | page | No auditor check for 2 minutes | RB-AUD-4 |

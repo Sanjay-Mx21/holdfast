@@ -79,6 +79,74 @@ func (BreakerState) EnumDescriptor() ([]byte, []int) {
 	return file_holdfast_payment_v1_payment_proto_rawDescGZIP(), []int{0}
 }
 
+// IntentStatus follows design doc 7.3.
+type IntentStatus int32
+
+const (
+	IntentStatus_INTENT_STATUS_UNSPECIFIED IntentStatus = 0
+	// Waiting for the buyer to pay.
+	IntentStatus_INTENT_STATUS_CREATED IntentStatus = 1
+	// The provider took the money.
+	IntentStatus_INTENT_STATUS_CAPTURED IntentStatus = 2
+	// The payment failed; no money was taken.
+	IntentStatus_INTENT_STATUS_FAILED IntentStatus = 3
+	// The provider's order expired unpaid.
+	IntentStatus_INTENT_STATUS_EXPIRED IntentStatus = 4
+	// Captured, and a refund was asked for.
+	IntentStatus_INTENT_STATUS_REFUND_PENDING IntentStatus = 5
+	// Captured, then refunded.
+	IntentStatus_INTENT_STATUS_REFUNDED IntentStatus = 6
+)
+
+// Enum value maps for IntentStatus.
+var (
+	IntentStatus_name = map[int32]string{
+		0: "INTENT_STATUS_UNSPECIFIED",
+		1: "INTENT_STATUS_CREATED",
+		2: "INTENT_STATUS_CAPTURED",
+		3: "INTENT_STATUS_FAILED",
+		4: "INTENT_STATUS_EXPIRED",
+		5: "INTENT_STATUS_REFUND_PENDING",
+		6: "INTENT_STATUS_REFUNDED",
+	}
+	IntentStatus_value = map[string]int32{
+		"INTENT_STATUS_UNSPECIFIED":    0,
+		"INTENT_STATUS_CREATED":        1,
+		"INTENT_STATUS_CAPTURED":       2,
+		"INTENT_STATUS_FAILED":         3,
+		"INTENT_STATUS_EXPIRED":        4,
+		"INTENT_STATUS_REFUND_PENDING": 5,
+		"INTENT_STATUS_REFUNDED":       6,
+	}
+)
+
+func (x IntentStatus) Enum() *IntentStatus {
+	p := new(IntentStatus)
+	*p = x
+	return p
+}
+
+func (x IntentStatus) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (IntentStatus) Descriptor() protoreflect.EnumDescriptor {
+	return file_holdfast_payment_v1_payment_proto_enumTypes[1].Descriptor()
+}
+
+func (IntentStatus) Type() protoreflect.EnumType {
+	return &file_holdfast_payment_v1_payment_proto_enumTypes[1]
+}
+
+func (x IntentStatus) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use IntentStatus.Descriptor instead.
+func (IntentStatus) EnumDescriptor() ([]byte, []int) {
+	return file_holdfast_payment_v1_payment_proto_rawDescGZIP(), []int{1}
+}
+
 type GetPressureRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -318,6 +386,118 @@ func (x *CreateIntentResponse) GetCheckoutUrl() string {
 	return ""
 }
 
+type GetIntentRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	IntentId      string                 `protobuf:"bytes,1,opt,name=intent_id,json=intentId,proto3" json:"intent_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetIntentRequest) Reset() {
+	*x = GetIntentRequest{}
+	mi := &file_holdfast_payment_v1_payment_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetIntentRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetIntentRequest) ProtoMessage() {}
+
+func (x *GetIntentRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_holdfast_payment_v1_payment_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetIntentRequest.ProtoReflect.Descriptor instead.
+func (*GetIntentRequest) Descriptor() ([]byte, []int) {
+	return file_holdfast_payment_v1_payment_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *GetIntentRequest) GetIntentId() string {
+	if x != nil {
+		return x.IntentId
+	}
+	return ""
+}
+
+type GetIntentResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	IntentId      string                 `protobuf:"bytes,1,opt,name=intent_id,json=intentId,proto3" json:"intent_id,omitempty"`
+	BookingId     string                 `protobuf:"bytes,2,opt,name=booking_id,json=bookingId,proto3" json:"booking_id,omitempty"`
+	AmountPaise   int64                  `protobuf:"varint,3,opt,name=amount_paise,json=amountPaise,proto3" json:"amount_paise,omitempty"`
+	Status        IntentStatus           `protobuf:"varint,4,opt,name=status,proto3,enum=holdfast.payment.v1.IntentStatus" json:"status,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetIntentResponse) Reset() {
+	*x = GetIntentResponse{}
+	mi := &file_holdfast_payment_v1_payment_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetIntentResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetIntentResponse) ProtoMessage() {}
+
+func (x *GetIntentResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_holdfast_payment_v1_payment_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetIntentResponse.ProtoReflect.Descriptor instead.
+func (*GetIntentResponse) Descriptor() ([]byte, []int) {
+	return file_holdfast_payment_v1_payment_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *GetIntentResponse) GetIntentId() string {
+	if x != nil {
+		return x.IntentId
+	}
+	return ""
+}
+
+func (x *GetIntentResponse) GetBookingId() string {
+	if x != nil {
+		return x.BookingId
+	}
+	return ""
+}
+
+func (x *GetIntentResponse) GetAmountPaise() int64 {
+	if x != nil {
+		return x.AmountPaise
+	}
+	return 0
+}
+
+func (x *GetIntentResponse) GetStatus() IntentStatus {
+	if x != nil {
+		return x.Status
+	}
+	return IntentStatus_INTENT_STATUS_UNSPECIFIED
+}
+
 var File_holdfast_payment_v1_payment_proto protoreflect.FileDescriptor
 
 const file_holdfast_payment_v1_payment_proto_rawDesc = "" +
@@ -339,14 +519,31 @@ const file_holdfast_payment_v1_payment_proto_rawDesc = "" +
 	"expires_at\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAt\"V\n" +
 	"\x14CreateIntentResponse\x12\x1b\n" +
 	"\tintent_id\x18\x01 \x01(\tR\bintentId\x12!\n" +
-	"\fcheckout_url\x18\x02 \x01(\tR\vcheckoutUrl*|\n" +
+	"\fcheckout_url\x18\x02 \x01(\tR\vcheckoutUrl\"/\n" +
+	"\x10GetIntentRequest\x12\x1b\n" +
+	"\tintent_id\x18\x01 \x01(\tR\bintentId\"\xad\x01\n" +
+	"\x11GetIntentResponse\x12\x1b\n" +
+	"\tintent_id\x18\x01 \x01(\tR\bintentId\x12\x1d\n" +
+	"\n" +
+	"booking_id\x18\x02 \x01(\tR\tbookingId\x12!\n" +
+	"\famount_paise\x18\x03 \x01(\x03R\vamountPaise\x129\n" +
+	"\x06status\x18\x04 \x01(\x0e2!.holdfast.payment.v1.IntentStatusR\x06status*|\n" +
 	"\fBreakerState\x12\x1d\n" +
 	"\x19BREAKER_STATE_UNSPECIFIED\x10\x00\x12\x18\n" +
 	"\x14BREAKER_STATE_CLOSED\x10\x01\x12\x16\n" +
 	"\x12BREAKER_STATE_OPEN\x10\x02\x12\x1b\n" +
-	"\x17BREAKER_STATE_HALF_OPEN\x10\x032\xd7\x01\n" +
+	"\x17BREAKER_STATE_HALF_OPEN\x10\x03*\xd7\x01\n" +
+	"\fIntentStatus\x12\x1d\n" +
+	"\x19INTENT_STATUS_UNSPECIFIED\x10\x00\x12\x19\n" +
+	"\x15INTENT_STATUS_CREATED\x10\x01\x12\x1a\n" +
+	"\x16INTENT_STATUS_CAPTURED\x10\x02\x12\x18\n" +
+	"\x14INTENT_STATUS_FAILED\x10\x03\x12\x19\n" +
+	"\x15INTENT_STATUS_EXPIRED\x10\x04\x12 \n" +
+	"\x1cINTENT_STATUS_REFUND_PENDING\x10\x05\x12\x1a\n" +
+	"\x16INTENT_STATUS_REFUNDED\x10\x062\xb3\x02\n" +
 	"\x0ePaymentService\x12c\n" +
-	"\fCreateIntent\x12(.holdfast.payment.v1.CreateIntentRequest\x1a).holdfast.payment.v1.CreateIntentResponse\x12`\n" +
+	"\fCreateIntent\x12(.holdfast.payment.v1.CreateIntentRequest\x1a).holdfast.payment.v1.CreateIntentResponse\x12Z\n" +
+	"\tGetIntent\x12%.holdfast.payment.v1.GetIntentRequest\x1a&.holdfast.payment.v1.GetIntentResponse\x12`\n" +
 	"\vGetPressure\x12'.holdfast.payment.v1.GetPressureRequest\x1a(.holdfast.payment.v1.GetPressureResponseB\xe1\x01\n" +
 	"\x17com.holdfast.payment.v1B\fPaymentProtoP\x01ZJgithub.com/Sanjay-Mx21/holdfast/internal/gen/holdfast/payment/v1;paymentv1\xa2\x02\x03HPX\xaa\x02\x13Holdfast.Payment.V1\xca\x02\x13Holdfast\\Payment\\V1\xe2\x02\x1fHoldfast\\Payment\\V1\\GPBMetadata\xea\x02\x15Holdfast::Payment::V1b\x06proto3"
 
@@ -362,31 +559,37 @@ func file_holdfast_payment_v1_payment_proto_rawDescGZIP() []byte {
 	return file_holdfast_payment_v1_payment_proto_rawDescData
 }
 
-var file_holdfast_payment_v1_payment_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_holdfast_payment_v1_payment_proto_msgTypes = make([]protoimpl.MessageInfo, 4)
+var file_holdfast_payment_v1_payment_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
+var file_holdfast_payment_v1_payment_proto_msgTypes = make([]protoimpl.MessageInfo, 6)
 var file_holdfast_payment_v1_payment_proto_goTypes = []any{
 	(BreakerState)(0),             // 0: holdfast.payment.v1.BreakerState
-	(*GetPressureRequest)(nil),    // 1: holdfast.payment.v1.GetPressureRequest
-	(*GetPressureResponse)(nil),   // 2: holdfast.payment.v1.GetPressureResponse
-	(*CreateIntentRequest)(nil),   // 3: holdfast.payment.v1.CreateIntentRequest
-	(*CreateIntentResponse)(nil),  // 4: holdfast.payment.v1.CreateIntentResponse
-	(*durationpb.Duration)(nil),   // 5: google.protobuf.Duration
-	(*timestamppb.Timestamp)(nil), // 6: google.protobuf.Timestamp
+	(IntentStatus)(0),             // 1: holdfast.payment.v1.IntentStatus
+	(*GetPressureRequest)(nil),    // 2: holdfast.payment.v1.GetPressureRequest
+	(*GetPressureResponse)(nil),   // 3: holdfast.payment.v1.GetPressureResponse
+	(*CreateIntentRequest)(nil),   // 4: holdfast.payment.v1.CreateIntentRequest
+	(*CreateIntentResponse)(nil),  // 5: holdfast.payment.v1.CreateIntentResponse
+	(*GetIntentRequest)(nil),      // 6: holdfast.payment.v1.GetIntentRequest
+	(*GetIntentResponse)(nil),     // 7: holdfast.payment.v1.GetIntentResponse
+	(*durationpb.Duration)(nil),   // 8: google.protobuf.Duration
+	(*timestamppb.Timestamp)(nil), // 9: google.protobuf.Timestamp
 }
 var file_holdfast_payment_v1_payment_proto_depIdxs = []int32{
 	0, // 0: holdfast.payment.v1.GetPressureResponse.breaker:type_name -> holdfast.payment.v1.BreakerState
-	5, // 1: holdfast.payment.v1.GetPressureResponse.p99:type_name -> google.protobuf.Duration
-	5, // 2: holdfast.payment.v1.GetPressureResponse.window:type_name -> google.protobuf.Duration
-	6, // 3: holdfast.payment.v1.CreateIntentRequest.expires_at:type_name -> google.protobuf.Timestamp
-	3, // 4: holdfast.payment.v1.PaymentService.CreateIntent:input_type -> holdfast.payment.v1.CreateIntentRequest
-	1, // 5: holdfast.payment.v1.PaymentService.GetPressure:input_type -> holdfast.payment.v1.GetPressureRequest
-	4, // 6: holdfast.payment.v1.PaymentService.CreateIntent:output_type -> holdfast.payment.v1.CreateIntentResponse
-	2, // 7: holdfast.payment.v1.PaymentService.GetPressure:output_type -> holdfast.payment.v1.GetPressureResponse
-	6, // [6:8] is the sub-list for method output_type
-	4, // [4:6] is the sub-list for method input_type
-	4, // [4:4] is the sub-list for extension type_name
-	4, // [4:4] is the sub-list for extension extendee
-	0, // [0:4] is the sub-list for field type_name
+	8, // 1: holdfast.payment.v1.GetPressureResponse.p99:type_name -> google.protobuf.Duration
+	8, // 2: holdfast.payment.v1.GetPressureResponse.window:type_name -> google.protobuf.Duration
+	9, // 3: holdfast.payment.v1.CreateIntentRequest.expires_at:type_name -> google.protobuf.Timestamp
+	1, // 4: holdfast.payment.v1.GetIntentResponse.status:type_name -> holdfast.payment.v1.IntentStatus
+	4, // 5: holdfast.payment.v1.PaymentService.CreateIntent:input_type -> holdfast.payment.v1.CreateIntentRequest
+	6, // 6: holdfast.payment.v1.PaymentService.GetIntent:input_type -> holdfast.payment.v1.GetIntentRequest
+	2, // 7: holdfast.payment.v1.PaymentService.GetPressure:input_type -> holdfast.payment.v1.GetPressureRequest
+	5, // 8: holdfast.payment.v1.PaymentService.CreateIntent:output_type -> holdfast.payment.v1.CreateIntentResponse
+	7, // 9: holdfast.payment.v1.PaymentService.GetIntent:output_type -> holdfast.payment.v1.GetIntentResponse
+	3, // 10: holdfast.payment.v1.PaymentService.GetPressure:output_type -> holdfast.payment.v1.GetPressureResponse
+	8, // [8:11] is the sub-list for method output_type
+	5, // [5:8] is the sub-list for method input_type
+	5, // [5:5] is the sub-list for extension type_name
+	5, // [5:5] is the sub-list for extension extendee
+	0, // [0:5] is the sub-list for field type_name
 }
 
 func init() { file_holdfast_payment_v1_payment_proto_init() }
@@ -399,8 +602,8 @@ func file_holdfast_payment_v1_payment_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_holdfast_payment_v1_payment_proto_rawDesc), len(file_holdfast_payment_v1_payment_proto_rawDesc)),
-			NumEnums:      1,
-			NumMessages:   4,
+			NumEnums:      2,
+			NumMessages:   6,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

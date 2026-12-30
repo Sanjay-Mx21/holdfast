@@ -32,13 +32,13 @@ All times are IST (UTC+05:30).
 | **Project** | A flash-sale booking engine that sells exactly the available units under extreme demand, never more |
 | **Plan version** | 2.0 (1 October 2026) |
 | **Milestones complete** | M0 Foundation, M1 Correctness core, M1.5 Bring-up and baseline, M2 Fair waiting room, M3 MVP backend, M4 Resume-ready product (the demo video deferred by the owner), and M5 Hardened |
-| **Current milestone** | M5 Hardened complete and released as v0.5.0 (2026-10-21). Next: M6, v1.0 proven at scale (Phase 6), on the owner's go-ahead |
+| **Current milestone** | M6 v1.0, proven at scale (Phase 6): started 2026-12-30 on the owner's go-ahead, with task 6.3 (section 12). Latest release: v0.5.0 (2026-10-21) |
 | **Progress to v1.0** | About 65% (33 of about 51 focused-work days, excluding Phase 7 stretch goals), counting each phase at its planned days (Phase 5: 8) |
 | **Repository** | [github.com/Sanjay-Mx21/holdfast](https://github.com/Sanjay-Mx21/holdfast), branch `main` |
 | **First commit** | `2173e50` "first commit", 2026-10-01 20:20, 82 files, 12,973 lines |
 | **Latest release** | [v0.5.0](https://github.com/Sanjay-Mx21/holdfast/releases/tag/v0.5.0), 2026-10-21 15:25, on `eaf3838` (before it: [v0.4.0](https://github.com/Sanjay-Mx21/holdfast/releases/tag/v0.4.0), 2026-10-06 19:13, on `eefee44`; [v0.3.0](https://github.com/Sanjay-Mx21/holdfast/releases/tag/v0.3.0), 2026-10-03 15:48, on `5ffa271`; [v0.2.0](https://github.com/Sanjay-Mx21/holdfast/releases/tag/v0.2.0), 2026-10-02 21:51, on `cd0592a`; [v0.1.0](https://github.com/Sanjay-Mx21/holdfast/releases/tag/v0.1.0), 2026-10-01 23:47, on `9dcd2f8`) |
 | **CI** | Green since 2026-10-01 22:00; `main` is protected and every change needs a pull request with all 13 required checks passing (`images (booking)`, `images (payment)`, `images (mockpsp)` and `images (auth)` added on 2026-10-03, `web` on 2026-10-04, `images (auditor)` on 2026-10-06) |
-| **Issues so far** | 155 recorded: 150 resolved, 5 open (section 6) |
+| **Issues so far** | 156 recorded: 151 resolved, 5 open (section 6) |
 
 <Callout type="tip" title="Phase 5 built: HoldFast survives its failures, and says so (2026-10-07)">
 
@@ -516,6 +516,7 @@ The rest of the list was already covered by tests written with tasks 3.4 to 3.12
 | 2026-10-21 15:25 | **The release PR's `security` check failed (P60):** govulncheck found five new vulnerabilities in `golang.org/x/net` v0.59.0. Fixed first on `main` with v0.61.0 (PR #120, merged by the assistant at 15:11 after all 13 checks passed, `ea326ff`); `main` merged into the release branch, and the CHANGELOG has a Security entry. At the owner's request Docker Desktop was started: `make lint` passes locally (golangci-lint, migrations, alert tests). The local integration run failed with `READONLY` because the drills had left `valkey-replica` as the primary (D62); the fail-back waits for the Sentinels to leave TILT (E26). Two slips: D61, D62 | PR #120, `ea326ff`; branch `release/v0.5.0` |
 | 2026-10-21 15:26 | **Release v0.5.0 published.** PR #119 merged by the assistant at 15:25 after all 13 checks passed (`eaf3838`); tag `v0.5.0` on it, and the GitHub release "v0.5.0: the hardened product" (marked Latest) at 15:25. Before it, with Valkey failed back to `valkey` (via sentinel-1 once it left TILT, 83 s), the local integration run on the x/net update passed: 30 packages, race detector on. Docker Desktop stays running for Phase 6. Phase 6 starts on the owner's go-ahead; the six Dependabot PRs (#112 to #115, #117, #118) are the owner's to merge | PR #119, `eaf3838`; tag and release `v0.5.0` |
 | 2026-12-10 18:40 | **Design review before Phase 6; five scale-out defects fixed (P61 to P65).** Reviewing `main` at v0.5.0 found that experiment E5 (task 6.1) would have failed or read wrong numbers: gRPC clients sent every call to one replica (`pick_first`, P61); Prometheus reached one replica per scrape, whichever DNS returned (P62); the edge resolved its upstreams once, at start-up (P63); five pools of 20 connections already filled PostgreSQL's limit of 100 (P64); and fixed host ports stopped a second replica from starting (P65). Fixed in five commits, with the `ServiceMissing` alert (16 rules) and `make up-scaled`. Checked by the assistant: promtool 3.15.0 (the config, the rules and their tests), NGINX 1.30.5 built from source (`nginx -t`, then a live run against stub services and a test DNS server, adding a replica without a restart), and `docker compose config`. The Go changes were not compiled there: the session could not download Go 1.27 or the modules, so `make fmt vet lint test itest` runs before the pull request | Branch `fix/scale-out-readiness` |
+| 2026-12-30 08:00 | **Phase 6 started on the owner's go-ahead, with task 6.3 (security pass); first fix: P67.** A security review of `main` found that booking-svc confirmed any pending booking on a `payment.captured.v1` message without checking payment-svc's records, so whoever could write to Kafka could sell themselves a ticket without paying; nothing would have noticed, because I3 looks only from captured money to bookings. Fixed: payment-svc's new `GetIntent` (gRPC, booking-svc only), which the saga asks before it acts on a capture (the booking's intent, its amount, captured); refused captures go to the dead-letter topic and page (`UnverifiedCapture`, RB-SAGA-1); a new invariant **I6, no unpaid sale**, checked by the auditor, with the `UnpaidSale` alert, a sixth correctness tile on mission control (35 panels) and 18 alert rules. The rest of task 6.3 follows in further PRs | Branch `fix/verify-captures`; `TestSagaConfirmsOnlyWhatPaymentSvcBacks`, `TestGRPCContract`, `TestEachInvariantIsCounted`; promtool tests |
 
 
 
@@ -579,6 +580,7 @@ The rest of the list was already covered by tests written with tasks 3.4 to 3.12
 | I3 | Money safety: every captured payment ends confirmed or refunded | ✅ The saga and refunds (Phase 3), status polling, the reconciler (task 5.1), checked by E1 part B; watched by the auditor |
 | I4 | Per-user cap | ✅ Enforced in Valkey and PostgreSQL, checked by E1; watched by the auditor |
 | I5 | No lost units | ✅ Enforced by the sweeper and atomic scripts, checked by the randomized test; watched by the auditor |
+| I6 | No unpaid sale: every confirmed booking has a captured payment | ✅ Added in task 6.3 (P67): the saga confirms only captures payment-svc's records back, checked by the saga integration test; watched by the auditor |
 | F1 | Fairness | ✅ `join.lua` (Phase 2), checked by the F1 model test and E6 |
 
 ## 5. Contributors
@@ -596,10 +598,10 @@ Every problem met while bringing Drop 1 up and running the soak on 2026-10-01, i
 
 | Group | Recorded | Resolved | Open |
 |---|---|---|---|
-| P: defects in the repository | 66 | 63 | 3 |
+| P: defects in the repository | 67 | 64 | 3 |
 | E: machine and network | 27 | 25 | 2 |
 | D: diagnosis and process | 62 | 62 | 0 |
-| **Total** | **155** | **150** | **5** |
+| **Total** | **156** | **151** | **5** |
 
 CI took **three runs** to go green:
 
@@ -679,6 +681,7 @@ CI took **three runs** to go green:
 | P64 | Every service's pool defaulted to 20 connections; the five services that use PostgreSQL already added up to its default limit of 100 | Four replicas of queue-svc and booking-svc could ask for 220: "too many clients" mid-test | No connection budget; `max_connections` left at its default | Pools per service (`POSTGRES_MAX_CONNS`: booking-svc and payment-svc 20, auth-svc 10, queue-svc and the auditor 4); `max_connections=300`; the budget in `docs/architecture.md`, section 6 | ✅ Before task 6.1 |
 | P65 | `docker compose up --scale` could not start a second replica of a service: each publishes fixed host ports | E5 could not run | Host ports suit one replica per service | `compose.scale.yaml` removes the host ports of queue-svc, inventory-svc and booking-svc; `make up-scaled REPLICAS=n` | ✅ Before task 6.1 |
 | P66 | CI's `security` job (govulncheck) failed on every pull request, #128 included: GO-2026-6865 in `github.com/klauspost/compress` v1.20.0 (used by franz-go, the Kafka client), and GO-2026-7051 and GO-2026-7052 in `golang.org/x/net` v0.61.0 | No pull request could pass all 13 checks; `main` carried the same dependencies | Advisories published since v0.5.0; as with P60, nothing checks for them between CI runs | `klauspost/compress` v1.20.2 and `golang.org/x/net` v0.64.0 (with `x/sync`, `x/sys`, `x/text`) in PR #135; govulncheck with Go 1.27.5 reports nothing, and all 13 checks passed | ✅ Before task 6.1 |
+| P67 | booking-svc's saga confirmed any `PENDING_PAYMENT` or `CANCELLED` booking on a `payment.captured.v1` message, without checking that payment-svc had captured anything; the Kafka client has no authentication, and locally the broker and Redpanda Console are open to the network | Whoever could write to the payment topic could confirm a booking without paying, and nothing would notice: I3 looks only from captured money to bookings | The saga trusted the broker: a message was treated as proof, not as a claim | payment-svc's `GetIntent` (gRPC, booking-svc only); the saga confirms only a capture whose intent exists, is the booking's, is for its amount and was captured, and refuses the rest for good (`unverified_capture`, the dead-letter topic, the `UnverifiedCapture` alert); the auditor's new **I6, no unpaid sale**, with the `UnpaidSale` alert; tests for every refusal | ✅ Task 6.3 |
 
 ### 6.3 Machine and network
 
@@ -892,6 +895,19 @@ Goal: HoldFast stays correct and recovers within minutes when its parts fail. Pl
 | 5.7 Runbooks | [#47](https://github.com/Sanjay-Mx21/holdfast/issues/47) | ✅ 2026-10-07 (PR #110): RB-1 to RB-5 practised and timed (E4, a real incident, `make drill-rb5`, `make drill-rb4`); the runbook index |
 | 5.8 Docs | [#48](https://github.com/Sanjay-Mx21/holdfast/issues/48) | ✅ 2026-10-07: ADR 0013, the README's recovery times, the runbooks brought up to date |
 
-## 12. Keeping this log current
+## 12. Phase 6 tasks (milestone M6)
+
+Goal: turn claims into published, reproducible evidence, and package the project. Plan section 17.13; [milestone M6](https://github.com/Sanjay-Mx21/holdfast/milestone/5). The owner's decision of 2026-12-30: start Phase 6 with task 6.3, then build task 6.1's tooling on this laptop; the measured runs use a second laptop for the load generator.
+
+| Task | Issue | Status |
+|---|---|---|
+| 6.1 Scale | [#49](https://github.com/Sanjay-Mx21/holdfast/issues/49) | ⏳ The stack was made ready for replicas before Phase 6 (PR #128, P61 to P65) |
+| 6.2 Results | [#50](https://github.com/Sanjay-Mx21/holdfast/issues/50) | ⏳ |
+| 6.3 Security pass | [#51](https://github.com/Sanjay-Mx21/holdfast/issues/51) | 🟡 In progress: captures checked with payment-svc and invariant I6 (P67, branch `fix/verify-captures`) |
+| 6.4 Packaging | [#52](https://github.com/Sanjay-Mx21/holdfast/issues/52) | ⏳ |
+| 6.5 Optional deployment | [#53](https://github.com/Sanjay-Mx21/holdfast/issues/53) | ⏳ |
+| 6.6 Release | [#54](https://github.com/Sanjay-Mx21/holdfast/issues/54) | ⏳ |
+
+## 13. Keeping this log current
 
 Add a row to the timeline (section 2) whenever a task or milestone finishes, with the date, time and the evidence: a commit hash, a tag, or a file in `loadtest/results/`. Record every issue in section 6 when it happens, including failed attempts and wrong diagnoses, and update its status when it is resolved; never delete a row. Update section 1 and the milestone tables at the end of every phase, in the same pull request as the work.

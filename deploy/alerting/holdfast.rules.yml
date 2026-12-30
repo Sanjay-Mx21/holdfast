@@ -30,6 +30,35 @@ groups:
             Check the reconciler's findings and the saga's dead-letter topic (RB-3, RB-4).
           runbook: docs/runbooks/auditor.md
 
+      # Task 6.3 (P67): tickets sold without payment. The saga confirms only
+      # captures payment-svc's own records back, so this should be
+      # impossible; the auditor checks it from the stores anyway.
+      - alert: UnpaidSale
+        expr: holdfast_invariant_violations{invariant="I6"} > 0
+        labels:
+          severity: page
+        annotations:
+          summary: "{{ $value }} confirmed booking(s) with no captured payment"
+          description: >-
+            Tickets were sold without the money (invariant I6). Freeze the sale (runbook RB-1) and find
+            the bookings with the I6 query in internal/auditor/auditor.go.
+          runbook: docs/runbooks/auditor.md
+
+      # A captured-payment event that payment-svc's records do not back was
+      # refused. It also goes to the dead-letter topic (MessagesDeadLettered),
+      # but replaying it would only be refused again: find who wrote it.
+      - alert: UnverifiedCapture
+        expr: sum(increase(holdfast_booking_saga_skipped_total{reason="unverified_capture"}[15m])) > 0
+        labels:
+          severity: page
+        annotations:
+          summary: "The booking saga refused capture events that payment-svc does not back"
+          description: >-
+            Someone or something wrote a payment.captured event that payment-svc never recorded, for an
+            intent it did not capture, or for another booking or amount. No ticket was sold for it. Do not
+            replay it: booking-svc's error logs name each one (runbook RB-SAGA-1).
+          runbook: docs/runbooks/saga.md
+
       # Task 5.3: Valkey offers units PostgreSQL does not have free (lost
       # writes after a failover, or drift). Buyers would get holds the final
       # guard refuses; the remedy is a rebuild. 2 minutes: a purchase made
@@ -54,7 +83,7 @@ groups:
           severity: page
         annotations:
           summary: "The invariant auditor has not completed a check for over 2 minutes"
-          description: "Nothing is watching I1 to I5: the auditor is down or cannot read PostgreSQL or Valkey."
+          description: "Nothing is watching I1 to I6: the auditor is down or cannot read PostgreSQL or Valkey."
           runbook: docs/runbooks/auditor.md
 
       - alert: ReconciliationNeedsAHuman

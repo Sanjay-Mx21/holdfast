@@ -94,6 +94,7 @@ More: [`docs/architecture.md`](docs/architecture.md) and the service docs in
 | I3 | **Money safety:** every captured payment ends CONFIRMED or REFUNDED | The booking saga (confirm, or ask for a refund when the guard refuses), status polling for lost webhooks, and the reconciler against the provider's settlement report |
 | I4 | **Per-user cap:** held plus bought units per user never exceed the limit | The per-user counter in `hold.lua`, and the guard's conditional upsert |
 | I5 | **No lost units:** every hold ends SOLD or RELEASED | The expiry index and sweeper; `release.lua` and `confirm.lua` re-check state atomically |
+| I6 | **No unpaid sale:** every confirmed booking has a captured payment | The saga confirms a booking only when payment-svc's own record backs the capture, never on a Kafka message alone; the auditor checks it |
 | F1 | **Fairness:** random order before T0, arrival order after, one place per identity | `join.lua` (`ZADD NX`, a `crypto/rand` score before T0, a counter after), checked step by step against a reference model |
 
 Every mutating API takes an idempotency key or derives a deterministic ID, and

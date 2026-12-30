@@ -126,7 +126,19 @@ Each message is applied in one transaction:
    already there (a redelivery), nothing changes.
 2. The booking is locked (`SELECT ... FOR UPDATE`). An unknown booking is
    logged and skipped (P30).
-3. The decision, its status move and its outbox event are written.
+3. For a capture the booking can still act on, the saga asks payment-svc
+   for its own record of the intent (`GetIntent`, task 6.3). The capture is
+   used only if the intent exists, is the booking's, is for the booking's
+   amount, and was captured. Otherwise it is refused for good: counted as
+   `unverified_capture`, logged at error level, sent to the dead-letter
+   topic, and the booking stays as it was (`UnverifiedCapture`, runbook
+   RB-SAGA-1). payment-svc unreachable fails the message, which is retried.
+   Without `PAYMENT_GRPC_ADDR` every capture is refused (P67).
+4. The decision, its status move and its outbox event are written.
+
+A Kafka message is a claim, not proof: whoever can write to
+`holdfast.payment.v1` still cannot confirm a booking without paying. The
+auditor's I6 checks the same from the stores (`docs/services/auditor.md`).
 
 | Payment event | Booking | Then |
 |---|---|---|
@@ -215,7 +227,7 @@ defined in `internal/platform/config` and `internal/platform/otel`.
 | `INVENTORY_GRPC_ADDR` | `inventory:7070` | inventory-svc's internal gRPC API |
 | `SERVICE_PRIVATE_KEY_FILE` | required | booking-svc's Ed25519 key for service tokens; inventory-svc and payment-svc trust the public half |
 | `INVENTORY_TIMEOUT` | `800ms` | Deadline of each inventory call, retries included |
-| `PAYMENT_GRPC_ADDR` | empty | payment-svc's internal gRPC API; empty: no payment intents (Compose: `payment:7070`) |
+| `PAYMENT_GRPC_ADDR` | empty | payment-svc's internal gRPC API, for intents and for checking captures; empty: no payment intents, and the saga refuses every capture (Compose: `payment:7070`) |
 | `PAYMENT_TIMEOUT` | `8s` | Deadline of each payment-svc call, which includes the provider's |
 | `PAYMENT_GRACE` | `3m` | How long the hold's protection outlives the payment deadline; keep it below inventory-svc's `PAYMENT_WINDOW` |
 | `KAFKA_BROKERS` | `localhost:29092` | Kafka, for the outbox relay (Compose: `kafka:9092`) |
@@ -244,7 +256,7 @@ mission-control dashboard.
 | `holdfast_booking_deadline_runs_total` | `result` | Deadline job passes: ok, error |
 | `holdfast_booking_saga_outcomes_total` | `status` | Saga moves: CONFIRMED, REFUND_REQUIRED, CANCELLED, REFUNDED |
 | `holdfast_late_confirm_total` | `result` | Captures after cancellation: confirmed, refund_required |
-| `holdfast_booking_saga_skipped_total` | `reason` | Events with no change: duplicate, unknown_booking, already_decided |
+| `holdfast_booking_saga_skipped_total` | `reason` | Events with no change: duplicate, unknown_booking, already_decided, unverified_capture (refused: payment-svc does not back the capture, P67) |
 | `holdfast_booking_inventory_settled_total` | `result` | Inventory calls: confirm_confirmed, confirm_replay, confirm_late, released, release_noop |
 | `holdfast_kafka_consumed_total`, `holdfast_kafka_consumer_lag` | `topic`, `result` / `group`, `topic` | The saga consumer |
 | `holdfast_outbox_published_total` | `schema` | Events published by the relay |

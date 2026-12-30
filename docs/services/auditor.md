@@ -19,6 +19,7 @@ of violations found. **Every value must be 0.** The alert
 | **I3** money safety | Money captured more than `MONEY_DEADLINE` (15 minutes) ago that has not ended as a confirmed booking or a refunded intent | `payment.payment_intents`, the ledger, `booking.bookings` |
 | **I4** per-user cap | An (event, user) pair whose units held for payment or bought exceed the event's limit, by the bookings or by the guard's per-user counter | `booking.bookings`, `booking.user_event_purchases`, `booking.events` |
 | **I5** no lost units | A hold still in inventory's expiry index more than `HOLD_GRACE` (5 minutes) past its expiry, by Valkey's clock | Valkey `inv:events`, `inv:{E}:expiry` |
+| **I6** no unpaid sale | A confirmed booking with no captured payment: no intent for it whose capture is in the ledger (task 6.3, P67). No deadline: the saga confirms only after payment-svc recorded the capture | `booking.bookings`, `payment.payment_intents`, the ledger |
 
 Beside the invariants it compares each provisioned event's Valkey pool with
 PostgreSQL (task 5.3): `holdfast_inventory_drift_units{event}` is how many

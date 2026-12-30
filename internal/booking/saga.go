@@ -17,6 +17,7 @@ import (
 	"github.com/Sanjay-Mx21/holdfast/internal/booking/guard"
 	eventsv1 "github.com/Sanjay-Mx21/holdfast/internal/gen/holdfast/events/v1"
 	"github.com/Sanjay-Mx21/holdfast/internal/inventory"
+	"github.com/Sanjay-Mx21/holdfast/internal/payment"
 	"github.com/Sanjay-Mx21/holdfast/internal/platform/kafka"
 )
 
@@ -39,10 +40,27 @@ type Settler interface {
 	ReleaseForFailedPayment(ctx context.Context, eventID, userID, holdID string) (bool, error)
 }
 
+// Payments reads payment-svc's own record of an intent (*payment.Client).
+// GetIntent returns an error wrapping payment.ErrIntentNotFound for an
+// intent payment-svc does not have.
+type Payments interface {
+	GetIntent(ctx context.Context, intentID uuid.UUID) (payment.IntentRecord, error)
+}
+
+// ErrUnverifiedCapture means a captured-payment event that payment-svc's
+// own record does not back: an unknown intent, another booking's, an
+// amount that differs, or an intent that was never captured. The event goes
+// to the dead-letter topic, and the booking stays as it was (P67).
+var ErrUnverifiedCapture = errors.New("booking: capture not backed by payment-svc")
+
 // Saga carries bookings to their end from payment-svc's events (design doc
 // 6.4, 7.2 and 9.7): a capture confirms the booking if the final guard
 // accepts the sale and asks for a refund if it does not; a failed or
 // expired payment cancels it; a completed refund closes it.
+//
+// A capture is acted on only once payment-svc confirms it from its own
+// records (verifyCapture), so a message on the bus alone can never sell a
+// ticket: whoever can write to Kafka cannot confirm a booking for free.
 //
 // Each message is applied in one transaction with its dedup record, so a
 // redelivery changes nothing. Inventory is settled after the commit, from
@@ -51,16 +69,18 @@ type Settler interface {
 // so they run on every delivery, and a failed call is retried by the
 // redelivery even though the transaction is not.
 type Saga struct {
-	pool *pgxpool.Pool
-	q    *bookingdb.Queries
-	inv  Settler
-	m    *Metrics
-	log  *slog.Logger
+	pool     *pgxpool.Pool
+	q        *bookingdb.Queries
+	inv      Settler
+	payments Payments
+	m        *Metrics
+	log      *slog.Logger
 }
 
-// NewSaga returns the saga.
-func NewSaga(pool *pgxpool.Pool, inv Settler, m *Metrics, log *slog.Logger) *Saga {
-	return &Saga{pool: pool, q: bookingdb.New(pool), inv: inv, m: m, log: log}
+// NewSaga returns the saga. Without payments (nil), every capture is
+// refused: there is nothing to check it against.
+func NewSaga(pool *pgxpool.Pool, inv Settler, payments Payments, m *Metrics, log *slog.Logger) *Saga {
+	return &Saga{pool: pool, q: bookingdb.New(pool), inv: inv, payments: payments, m: m, log: log}
 }
 
 // Handle implements kafka.Handler.
@@ -170,6 +190,9 @@ func (s *Saga) captured(ctx context.Context, msgID string, id uuid.UUID, ev *eve
 			s.m.saga.WithLabelValues("already_decided").Inc()
 			return nil // confirmed or refunding already
 		}
+		if err := s.verifyCapture(ctx, b, ev); err != nil {
+			return err
+		}
 		late := b.Status == StatusCancelled
 		limit, err := q.GetPerUserLimit(ctx, b.EventID)
 		if err != nil {
@@ -217,6 +240,50 @@ func (s *Saga) captured(ctx context.Context, msgID string, id uuid.UUID, ev *eve
 		s.m.confirmedAfter(capturedAt) // committed: the buyer's booking is confirmed
 	}
 	return s.settle(ctx, id)
+}
+
+// verifyCapture checks a captured-payment event against payment-svc's own
+// record of the intent: it must exist, belong to this booking, be for the
+// booking's amount, and have been captured (CAPTURED, or REFUND_PENDING or
+// REFUNDED after it). Anything else is refused for good (ErrUnverifiedCapture,
+// to the dead-letter topic) and leaves the booking as it was. payment-svc
+// being unreachable is an ordinary error, so the event is retried.
+//
+// payment-svc writes the intent's capture and the event in one transaction,
+// so by the time the event can be read the record already says CAPTURED.
+func (s *Saga) verifyCapture(ctx context.Context, b bookingdb.Booking, ev *eventsv1.PaymentCaptured) error {
+	refuse := func(why string) error {
+		s.m.saga.WithLabelValues("unverified_capture").Inc()
+		s.log.ErrorContext(ctx, "booking: a captured-payment event that payment-svc does not back; refused",
+			"booking_id", b.ID, "intent_id", ev.GetIntentId(), "why", why)
+		return kafka.Permanent(fmt.Errorf("%w: booking %s: %s", ErrUnverifiedCapture, b.ID, why))
+	}
+	if s.payments == nil {
+		return refuse("booking-svc has no payment-svc to check with (PAYMENT_GRPC_ADDR is not set)")
+	}
+	intent, err := uuid.Parse(ev.GetIntentId())
+	if err != nil {
+		return refuse("the event's intent ID is not a UUID")
+	}
+	if b.IntentID.Valid && b.IntentID.UUID != intent {
+		return refuse("the event names an intent other than the booking's")
+	}
+	rec, err := s.payments.GetIntent(ctx, intent)
+	if errors.Is(err, payment.ErrIntentNotFound) {
+		return refuse("payment-svc has no such intent")
+	}
+	if err != nil {
+		return fmt.Errorf("booking %s: check the capture with payment-svc: %w", b.ID, err)
+	}
+	switch {
+	case rec.BookingID != b.ID:
+		return refuse("the intent belongs to another booking")
+	case !rec.MoneyTaken():
+		return refuse("payment-svc has not captured the intent (" + rec.Status + ")")
+	case rec.AmountPaise != b.AmountPaise:
+		return refuse(fmt.Sprintf("the intent is for %d paise, the booking for %d", rec.AmountPaise, b.AmountPaise))
+	}
+	return nil
 }
 
 // ended cancels a booking whose payment failed or expired.

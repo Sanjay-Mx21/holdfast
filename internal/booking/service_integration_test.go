@@ -29,6 +29,7 @@ import (
 	"github.com/Sanjay-Mx21/holdfast/internal/booking/catalog"
 	eventsv1 "github.com/Sanjay-Mx21/holdfast/internal/gen/holdfast/events/v1"
 	"github.com/Sanjay-Mx21/holdfast/internal/inventory"
+	"github.com/Sanjay-Mx21/holdfast/internal/payment"
 	"github.com/Sanjay-Mx21/holdfast/internal/platform/authn"
 	"github.com/Sanjay-Mx21/holdfast/internal/platform/httpx"
 	"github.com/Sanjay-Mx21/holdfast/internal/testenv"
@@ -411,15 +412,23 @@ func TestHTTPAPI(t *testing.T) {
 }
 
 // fakeIntents is payment-svc as booking-svc sees it: one intent per booking,
-// outages on demand.
+// outages on demand. For the saga (GetIntent), every intent it created reads
+// as CAPTURED unless a test sets another status.
 type fakeIntents struct {
 	mu          sync.Mutex
 	byBooking   map[uuid.UUID]uuid.UUID
 	expires     map[uuid.UUID]time.Time
 	unavailable int
+	records     map[uuid.UUID]payment.IntentRecord
+	status      map[uuid.UUID]string // overrides CAPTURED
+	getFails    int                  // fail this many GetIntent calls with UNAVAILABLE first
 }
 
-func (f *fakeIntents) CreateIntent(_ context.Context, bookingID, _ uuid.UUID, _ int64, expiresAt time.Time) (uuid.UUID, string, error) {
+func newFakeIntents() *fakeIntents {
+	return &fakeIntents{byBooking: map[uuid.UUID]uuid.UUID{}, expires: map[uuid.UUID]time.Time{}}
+}
+
+func (f *fakeIntents) CreateIntent(_ context.Context, bookingID, _ uuid.UUID, amount int64, expiresAt time.Time) (uuid.UUID, string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.unavailable > 0 {
@@ -432,7 +441,29 @@ func (f *fakeIntents) CreateIntent(_ context.Context, bookingID, _ uuid.UUID, _ 
 		f.byBooking[bookingID] = id
 	}
 	f.expires[bookingID] = expiresAt
+	if f.records == nil {
+		f.records = map[uuid.UUID]payment.IntentRecord{}
+	}
+	f.records[id] = payment.IntentRecord{ID: id, BookingID: bookingID, AmountPaise: amount}
 	return id, "https://psp.test/pay/" + id.String(), nil
+}
+
+func (f *fakeIntents) GetIntent(_ context.Context, id uuid.UUID) (payment.IntentRecord, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.getFails > 0 {
+		f.getFails--
+		return payment.IntentRecord{}, status.Error(codes.Unavailable, "payment-svc unavailable")
+	}
+	rec, ok := f.records[id]
+	if !ok {
+		return payment.IntentRecord{}, payment.ErrIntentNotFound
+	}
+	rec.Status = payment.StatusCaptured
+	if s, ok := f.status[id]; ok {
+		rec.Status = s
+	}
+	return rec, nil
 }
 
 func TestBookingCarriesItsPaymentIntent(t *testing.T) {

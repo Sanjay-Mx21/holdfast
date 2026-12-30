@@ -23,6 +23,7 @@ import (
 	"github.com/Sanjay-Mx21/holdfast/internal/booking/catalog"
 	eventsv1 "github.com/Sanjay-Mx21/holdfast/internal/gen/holdfast/events/v1"
 	"github.com/Sanjay-Mx21/holdfast/internal/inventory"
+	"github.com/Sanjay-Mx21/holdfast/internal/payment"
 	"github.com/Sanjay-Mx21/holdfast/internal/platform/kafka"
 )
 
@@ -65,15 +66,19 @@ func (f *fakeInventory) ReleaseForFailedPayment(_ context.Context, event, user, 
 
 type sagaFixture struct {
 	*fixture
-	saga *Saga
-	m    *Metrics
+	saga    *Saga
+	m       *Metrics
+	intents *fakeIntents // payment-svc: creates intents, and backs captures
 }
 
 func newSagaFixture(t *testing.T) *sagaFixture {
 	t.Helper()
 	f := newFixture(t)
 	m := NewMetrics(prometheus.NewRegistry())
-	return &sagaFixture{fixture: f, m: m, saga: NewSaga(f.pool, f.inv, m, slog.New(slog.NewTextHandler(io.Discard, nil)))}
+	quiet := slog.New(slog.NewTextHandler(io.Discard, nil))
+	intents := newFakeIntents()
+	f.svc = NewService(f.pool, f.inv, intents, Config{Grace: 3 * time.Minute}, NewMetrics(prometheus.NewRegistry()), quiet)
+	return &sagaFixture{fixture: f, m: m, intents: intents, saga: NewSaga(f.pool, f.inv, intents, m, quiet)}
 }
 
 // book creates a PENDING_PAYMENT booking for qty units of event.
@@ -93,8 +98,9 @@ func message(typ string, m proto.Message) kafka.Message {
 	return kafka.Message{Value: b, Headers: map[string]string{kafka.HeaderID: uuid.NewString(), kafka.HeaderType: typ}, Attempt: 1}
 }
 
+// captured is payment-svc's capture event for the booking's intent.
 func captured(v View) kafka.Message {
-	m := message(paymentCaptured, &eventsv1.PaymentCaptured{BookingId: v.BookingID, IntentId: uuid.NewString(), PspPaymentId: "pay_x", AmountPaise: v.AmountPaise})
+	m := message(paymentCaptured, &eventsv1.PaymentCaptured{BookingId: v.BookingID, IntentId: v.IntentID, PspPaymentId: "pay_x", AmountPaise: v.AmountPaise})
 	m.Headers[kafka.HeaderTime] = time.Now().Add(-2 * time.Second).UTC().Format(time.RFC3339Nano)
 	return m
 }
@@ -205,7 +211,7 @@ func TestSagaRefundsWhatTheGuardRefuses(t *testing.T) {
 	}
 	// Valkey's fast path believed two units were free; PostgreSQL has one.
 	v, hold := f.book(t, small.String(), 2)
-	intent := uuid.NewString()
+	intent := v.IntentID
 	f.handle(t, message(paymentCaptured, &eventsv1.PaymentCaptured{BookingId: v.BookingID, IntentId: intent, AmountPaise: v.AmountPaise}))
 	if s := f.statusOf(t, v.BookingID); s != StatusRefundRequired {
 		t.Fatalf("status %s", s)
@@ -285,6 +291,71 @@ func TestSagaRetriesInventoryAfterCommitting(t *testing.T) {
 	f.handle(t, m)
 	if f.inv.holds[hold].State != inventory.StateSold || f.sold(t, f.event) != 1 {
 		t.Fatalf("after the retry: hold %s, sold %d", f.inv.holds[hold].State, f.sold(t, f.event))
+	}
+}
+
+// TestSagaConfirmsOnlyWhatPaymentSvcBacks is P67: a captured-payment event
+// is a claim, and payment-svc's own record decides. Whoever can write to the
+// payment topic must not be able to confirm a booking without paying.
+func TestSagaConfirmsOnlyWhatPaymentSvcBacks(t *testing.T) {
+	f := newSagaFixture(t)
+	refused := func(t *testing.T, v View, m kafka.Message, want float64) {
+		t.Helper()
+		err := f.saga.Handle(ctx, m)
+		if !kafka.IsPermanent(err) || !errors.Is(err, ErrUnverifiedCapture) {
+			t.Fatalf("handle: %v, want a permanent ErrUnverifiedCapture", err)
+		}
+		if s := f.statusOf(t, v.BookingID); s != StatusPendingPayment {
+			t.Fatalf("status %s after a refused capture", s)
+		}
+		if got := testutil.ToFloat64(f.m.saga.WithLabelValues("unverified_capture")); got != want {
+			t.Fatalf("unverified captures %v, want %v", got, want)
+		}
+	}
+	v, _ := f.book(t, f.event, 1)
+	intent := uuid.MustParse(v.IntentID)
+
+	// An intent payment-svc never created.
+	forged := message(paymentCaptured, &eventsv1.PaymentCaptured{BookingId: v.BookingID, IntentId: uuid.NewString(), AmountPaise: v.AmountPaise})
+	refused(t, v, forged, 1)
+	// The booking's own intent, which payment-svc has not captured.
+	f.intents.status = map[uuid.UUID]string{intent: payment.StatusCreated}
+	refused(t, v, captured(v), 2)
+	// Captured, but for another amount.
+	f.intents.status = nil
+	rec := f.intents.records[intent]
+	f.intents.records[intent] = payment.IntentRecord{ID: rec.ID, BookingID: rec.BookingID, AmountPaise: rec.AmountPaise + 1}
+	refused(t, v, captured(v), 3)
+	f.intents.records[intent] = rec
+	// Another booking's intent.
+	other, _ := f.book(t, f.event, 1)
+	stolen := message(paymentCaptured, &eventsv1.PaymentCaptured{BookingId: v.BookingID, IntentId: other.IntentID, AmountPaise: v.AmountPaise})
+	refused(t, v, stolen, 4)
+	if f.sold(t, f.event) != 0 || f.inv.confirms != 0 {
+		t.Fatalf("a refused capture sold %d units, %d confirms", f.sold(t, f.event), f.inv.confirms)
+	}
+
+	// payment-svc unreachable: retried, not refused; the retry confirms.
+	f.intents.getFails = 1
+	m := captured(v)
+	if err := f.saga.Handle(ctx, m); err == nil || kafka.IsPermanent(err) {
+		t.Fatalf("payment-svc unavailable: %v, want a retryable error", err)
+	}
+	if s := f.statusOf(t, v.BookingID); s != StatusPendingPayment {
+		t.Fatalf("status %s before payment-svc answered", s)
+	}
+	f.handle(t, m)
+	if s := f.statusOf(t, v.BookingID); s != StatusConfirmed || f.sold(t, f.event) != 1 {
+		t.Fatalf("after the retry: %s, sold %d", s, f.sold(t, f.event))
+	}
+
+	// Without payment-svc to ask, nothing is confirmed.
+	blind := NewSaga(f.pool, f.inv, nil, NewMetrics(prometheus.NewRegistry()), slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err := blind.Handle(ctx, captured(other)); !errors.Is(err, ErrUnverifiedCapture) {
+		t.Fatalf("no payment-svc: %v, want ErrUnverifiedCapture", err)
+	}
+	if s := f.statusOf(t, other.BookingID); s != StatusPendingPayment {
+		t.Fatalf("status %s without payment-svc", s)
 	}
 }
 
