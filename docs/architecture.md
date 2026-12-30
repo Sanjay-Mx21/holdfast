@@ -24,6 +24,7 @@ IDs match section 2.3 of the design doc.
 | I3 | Money safety: every captured payment ends CONFIRMED or REFUNDED | Booking and payment saga, Phase 3; status polling; the reconciler against the provider's settlement report (task 5.1) |
 | I4 | Per-user cap: held plus sold units per user per event never exceed the limit | Per-user counter in `hold.lua`; conditional upsert in the guard |
 | I5 | No lost units: every hold ends SOLD or RELEASED | Expiry index plus sweeper; `release.lua` and `confirm.lua` |
+| I6 | No unpaid sale: every CONFIRMED booking has a captured payment | The saga confirms only captures that payment-svc's own records back (`GetIntent`, task 6.3, P67); checked by the auditor |
 | F1 | Fairness: random order before T0, FIFO after, one slot per identity | `join.lua`: `ZADD NX` with a `crypto/rand` score before T0 and an arrival number after, T0 judged by Valkey's clock (ADR 0005); checked by the F1 model test and experiment E6 |
 
 ## 3. Services and ownership
@@ -39,7 +40,7 @@ IDs match section 2.3 of the design doc.
 | mockpsp (`cmd/mockpsp`) | Built (task 3.10): test tool, never deployed | In-memory orders and refunds | Sends signed webhooks to payment-svc; called by payment-svc; fault injection on its admin port |
 | holdfastctl (`cmd/holdfastctl`) | Built | Nothing (operator tool) | PostgreSQL, Valkey, Kafka (topic creation) |
 | auth-svc (`cmd/auth`) | Built (Phase 4, task 4.1): sign-in with a phone code (mock SMS), access tokens, rotating refresh tokens with reuse detection, JWKS | `auth` schema | PostgreSQL; its JWKS is fetched by the services that verify access tokens |
-| auditor (`cmd/auditor`) | Built (Phase 5, task 5.1): checks I1 to I5 every 15 s; `docs/services/auditor.md` | Nothing (read-only observer) | Reads every schema over read-only connections, and inventory's Valkey keys: the one exception to rule 4 (design doc 8.1) |
+| auditor (`cmd/auditor`) | Built (Phase 5, task 5.1): checks I1 to I6 every 15 s (I6 from task 6.3); `docs/services/auditor.md` | Nothing (read-only observer) | Reads every schema over read-only connections, and inventory's Valkey keys: the one exception to rule 4 (design doc 8.1) |
 
 ## 4. Runtime topology
 
@@ -321,7 +322,7 @@ captures and refunds whose webhooks were lost through the same idempotent
 paths, asks again for refunds stuck in `REFUND_PENDING`, and reports what
 only a human can decide (`docs/services/payment.md`).
 
-The **auditor** (`cmd/auditor`, task 5.1) recomputes I1 to I5 from the
+The **auditor** (`cmd/auditor`, task 5.1) recomputes I1 to I6 from the
 stores every 15 seconds and publishes the number of violations of each
 (`docs/services/auditor.md`).
 
@@ -366,6 +367,14 @@ stores every 15 seconds and publishes the number of violations of each
   caller's public key, with a per-method allowlist (decision record in
   `docs/services/inventory.md`). Traffic between services is plaintext on the
   internal network until Phase 6 adds TLS or a mesh.
+- A message on Kafka is a claim, not proof. Before the saga confirms a
+  booking on a `payment.captured.v1` event, it asks payment-svc for its own
+  record of the intent (`GetIntent`): it must exist, belong to the booking, be
+  for the booking's amount and have been captured. Anything else is refused,
+  sent to the dead-letter topic and alerted on (`UnverifiedCapture`), so
+  whoever can write to the payment topic still cannot confirm a booking
+  without paying (task 6.3, P67). The auditor's I6 checks the same from the
+  stores.
 - Operator endpoints live on the admin port behind a static bearer token
   compared in constant time; auth-svc replaces it in Phase 4.
 - IDs are canonicalised to lower-case hyphenated UUIDs before they become
@@ -391,7 +400,7 @@ stores every 15 seconds and publishes the number of violations of each
   count `holdfast_kafka_consumed_total{topic,result}` (ok, retried,
   dead_lettered).
 - **Correctness:** the auditor publishes
-  `holdfast_invariant_violations{invariant}` (I1 to I5, every value must be
+  `holdfast_invariant_violations{invariant}` (I1 to I6, every value must be
   0) and `holdfast_inventory_drift_units{event}` (units Valkey offers beyond
   PostgreSQL's free units: the signal to rebuild, task 5.3), and the
   reconciler `holdfast_recon_mismatch_total{type}`.
@@ -408,7 +417,7 @@ stores every 15 seconds and publishes the number of violations of each
   task 4.6) puts a live sale on one screen, filtered by event:
   - the queue: state, size, `admittedUpTo`, sessions against the budget, the admission rate, the proof-of-work difficulty, joins by result;
   - the sale: units available, holds per second, bookings confirmed, capture-to-confirm p99 against its 5 s SLO, booking outcomes, payments and the provider's breaker;
-  - correctness: tiles for invariants I1 to I5 (from the auditor) and the reconciliation findings that need a human, which show grey "no data" if their publisher is down (never a false green), plus outbox lag, consumer lag, amount mismatches and late captures;
+  - correctness: tiles for invariants I1 to I6 (from the auditor) and the reconciliation findings that need a human, which show grey "no data" if their publisher is down (never a false green), plus outbox lag, consumer lag, amount mismatches and late captures;
   - health: p50, p95 and p99 latency and the 5xx share per service, Valkey's CPU and command rate, PostgreSQL's transactions and connections.
 
   It is generated by `deploy/grafana/mission-control.py`. HoldFast / Inventory and HoldFast / Queue have the per-service detail.

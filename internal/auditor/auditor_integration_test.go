@@ -99,6 +99,14 @@ func (f *fixture) payment(t *testing.T, bookingID uuid.UUID, status string, capt
 	}
 }
 
+// sold creates a CONFIRMED booking with its payment, captured an hour ago.
+func (f *fixture) sold(t *testing.T, event, user uuid.UUID, qty int) uuid.UUID {
+	t.Helper()
+	b := f.booking(t, event, user, qty, "CONFIRMED")
+	f.payment(t, b, "CAPTURED", 1, time.Hour)
+	return b
+}
+
 func (f *fixture) check(t *testing.T) Report {
 	t.Helper()
 	r, err := f.a.Check(ctx)
@@ -132,8 +140,8 @@ func TestEachInvariantIsCounted(t *testing.T) {
 
 	// I1: 3 units confirmed on a 2-unit event (the guard's counter says 2).
 	over := f.event(t, 2, 2, 4)
-	f.booking(t, over, uuid.New(), 2, "CONFIRMED")
-	f.booking(t, over, uuid.New(), 1, "CONFIRMED")
+	f.sold(t, over, uuid.New(), 2)
+	f.sold(t, over, uuid.New(), 1)
 
 	// I2: one intent whose capture is booked twice.
 	ok := f.event(t, 100, 0, 4)
@@ -152,10 +160,16 @@ func TestEachInvariantIsCounted(t *testing.T) {
 	// exactly the limit; the guard's counter over the limit for a third.
 	greedy, fair, counted := uuid.New(), uuid.New(), uuid.New()
 	f.booking(t, ok, greedy, 3, "PENDING_PAYMENT")
-	f.booking(t, ok, greedy, 2, "CONFIRMED")
-	f.booking(t, ok, fair, 4, "CONFIRMED")
+	f.sold(t, ok, greedy, 2)
+	f.sold(t, ok, fair, 4)
 	f.booking(t, ok, fair, 3, "CANCELLED") // cancelled units do not count
 	f.exec(t, `INSERT INTO booking.user_event_purchases (event_id, user_id, qty) VALUES ($1, $2, 5)`, ok, counted)
+
+	// I6 (P67): a confirmed booking with no intent at all, and one whose
+	// intent says CAPTURED but whose capture is in no ledger. Not counted:
+	// every confirmed booking above, each with a capture in the ledger.
+	f.booking(t, ok, uuid.New(), 1, "CONFIRMED")
+	f.payment(t, f.booking(t, ok, uuid.New(), 1, "CONFIRMED"), "CAPTURED", 0, 0)
 
 	// I5: one hold 10 minutes past its expiry; one just past it (within the
 	// grace); one not expired.
@@ -168,7 +182,7 @@ func TestEachInvariantIsCounted(t *testing.T) {
 		redis.Z{Score: float64(nowMs + 60_000), Member: "h3|u3"})
 
 	r := f.check(t)
-	want := Report{I1: 1, I2: 1, I3: 2, I4: 2, I5: 1}
+	want := Report{I1: 1, I2: 1, I3: 2, I4: 2, I5: 1, I6: 2}
 	for _, inv := range Invariants {
 		if r[inv] != want[inv] {
 			t.Errorf("%s: %d violations, want %d", inv, r[inv], want[inv])

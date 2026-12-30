@@ -11,7 +11,8 @@ import "google/protobuf/timestamp.proto";
 //
 // Errors are gRPC status codes with a google.rpc.ErrorInfo reason:
 // INVALID_REQUEST (INVALID_ARGUMENT), INTENT_CONFLICT (FAILED_PRECONDITION:
-// the booking already has an intent for another amount), PSP_UNAVAILABLE
+// the booking already has an intent for another amount), INTENT_NOT_FOUND
+// (NOT_FOUND: payment-svc has no such intent), PSP_UNAVAILABLE
 // (UNAVAILABLE: the payment provider cannot be reached or its circuit
 // breaker is open; retry later).
 service PaymentService {
@@ -20,6 +21,12 @@ service PaymentService {
   // later call for the same booking returns the same intent and URL, so
   // booking-svc can retry it freely.
   rpc CreateIntent(CreateIntentRequest) returns (CreateIntentResponse);
+
+  // GetIntent returns payment-svc's own record of an intent: its booking,
+  // amount and status. booking-svc checks every captured-payment event
+  // against it before it confirms a booking, so a message on the bus alone
+  // can never sell a ticket (P67). It never calls the provider.
+  rpc GetIntent(GetIntentRequest) returns (GetIntentResponse);
 
   // GetPressure reports how the payment provider is coping, for queue-svc's
   // admission leaders (task 5.4): the circuit breaker's state and the
@@ -65,4 +72,32 @@ message CreateIntentRequest {
 message CreateIntentResponse {
   string intent_id = 1;
   string checkout_url = 2;
+}
+
+// IntentStatus follows design doc 7.3.
+enum IntentStatus {
+  INTENT_STATUS_UNSPECIFIED = 0;
+  // Waiting for the buyer to pay.
+  INTENT_STATUS_CREATED = 1;
+  // The provider took the money.
+  INTENT_STATUS_CAPTURED = 2;
+  // The payment failed; no money was taken.
+  INTENT_STATUS_FAILED = 3;
+  // The provider's order expired unpaid.
+  INTENT_STATUS_EXPIRED = 4;
+  // Captured, and a refund was asked for.
+  INTENT_STATUS_REFUND_PENDING = 5;
+  // Captured, then refunded.
+  INTENT_STATUS_REFUNDED = 6;
+}
+
+message GetIntentRequest {
+  string intent_id = 1;
+}
+
+message GetIntentResponse {
+  string intent_id = 1;
+  string booking_id = 2;
+  int64 amount_paise = 3;
+  IntentStatus status = 4;
 }

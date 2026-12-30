@@ -67,7 +67,7 @@ func NewMetrics(reg prometheus.Registerer) *Metrics {
 		}, []string{"result"}),
 		saga: f.NewCounterVec(prometheus.CounterOpts{
 			Name: "holdfast_booking_saga_skipped_total",
-			Help: "Payment events the saga applied no change for: duplicate, unknown_booking, already_decided.",
+			Help: "Payment events the saga applied no change for: duplicate, unknown_booking, already_decided, unverified_capture (refused: payment-svc does not back it, P67).",
 		}, []string{"reason"}),
 		settled: f.NewCounterVec(prometheus.CounterOpts{
 			Name: "holdfast_booking_inventory_settled_total",
@@ -90,7 +90,7 @@ func NewMetrics(reg prometheus.Registerer) *Metrics {
 	for _, r := range []string{"confirmed", "refund_required"} {
 		m.late.WithLabelValues(r)
 	}
-	for _, r := range []string{"duplicate", "unknown_booking", "already_decided"} {
+	for _, r := range []string{"duplicate", "unknown_booking", "already_decided", "unverified_capture"} {
 		m.saga.WithLabelValues(r)
 	}
 	for _, r := range []string{"confirm_confirmed", "confirm_replay", "confirm_late", "released", "release_noop"} {

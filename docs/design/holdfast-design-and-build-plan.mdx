@@ -117,6 +117,7 @@ HoldFast turns each of these facts into an engineering requirement.
 | I3 | **Money safety:** every captured payment ends CONFIRMED or REFUNDED within 15 minutes. | Saga with compensation, plus the reconciler. | Payment chaos test, SLO alert. |
 | I4 | **Per-user cap:** held plus sold units per user per event never exceed the limit. | Lua counter plus a PostgreSQL conditional upsert. | Model-based randomized test, E1, auditor. |
 | I5 | **No lost units:** every hold ends SOLD or RELEASED; units available plus units held, in checkout and sold always equal capacity, except late confirmations, which are counted and reconciled. | Expiry index plus sweeper; atomic `release.lua` and `confirm.lua`. | Model-based randomized test, E1, auditor. |
+| I6 | **No unpaid sale:** every CONFIRMED booking has a captured payment. Added in task 6.3 (P67): I3 looks from the money to the bookings, I6 from the bookings to the money. | The saga confirms only captures that payment-svc's own records back (`GetIntent`), never a Kafka message alone. | Saga integration test, auditor. |
 | F1 | **Fairness:** pre-T0 order is uniformly random, post-T0 order is FIFO, one slot per identity. | `ZADD NX` with server-side crypto-random scores. | Fairness statistical test (E6). |
 
 ### 2.4 Service-level objectives
@@ -131,7 +132,7 @@ These are design targets. Section 13 describes how each one is validated.
 | Create-booking API, p99 (excluding PSP time) | ≤ 300 ms |
 | Payment captured → booking confirmed, p99 | ≤ 5 s |
 | Availability of join and status during the sale window | 99.9% |
-| Violations of I1 to I5 | 0 |
+| Violations of I1 to I6 | 0 |
 
 ---
 
@@ -1454,6 +1455,7 @@ Clients balance calls over every replica: they use `round_robin` over the addres
 | Replayed admission tokens or webhooks | Admission tokens: short-lived (capped at the buyer's session), bound to one user and event, with idempotent holds and the per-user cap; not single use, so retries work (decided in task 2.8). Webhooks: HMAC over timestamp plus body with a 5-minute tolerance, plus dedup | queue-svc, inventory-svc, payment-svc |
 | Reading someone else's booking (BOLA) | Ownership check on every read; 404 for non-owners | booking-svc |
 | Forged webhooks | HMAC-SHA256 with constant-time comparison; secret rotation | payment-svc |
+| Forged events on the message bus (anyone who can write to Kafka) | A capture event is a claim: the saga confirms a booking only when payment-svc's own record of the intent backs it (`GetIntent`: the booking's intent, its amount, captured); refused events go to the dead-letter topic and page (`UnverifiedCapture`); the auditor's I6 counts confirmed bookings without a captured payment (task 6.3, P67) | booking-svc, payment-svc, auditor |
 | Data exposure | Phone stored as an HMAC plus last 4 digits; OTPs and refresh tokens stored hashed; least-privilege database roles | auth-svc, PostgreSQL |
 | Supply-chain risk | Pinned images; distroless, non-root containers; `govulncheck`; Trivy; Dependabot or Renovate | CI |
 
@@ -1509,6 +1511,7 @@ All events carry an `event` label; keep label cardinality low (never label by us
 
 - **InvariantViolation:** page immediately when any invariant gauge is above 0.
 - **MoneySafetyBreach:** any captured payment unresolved for more than 15 minutes.
+- **UnpaidSale:** any confirmed booking without a captured payment (I6); **UnverifiedCapture:** the saga refused a capture event that payment-svc does not back (task 6.3).
 - **OutboxLagHigh:** oldest unpublished row older than 30 s.
 - **CheckoutLatencyHigh:** hold or booking p99 over its SLO for 2 minutes. The same signal feeds AIMD.
 - **PSPBreakerOpen**, **ConsumerLagHigh**, **AdmissionStalled** (queue non-empty, units left, but no admissions for 60 s).
@@ -1523,7 +1526,7 @@ All events carry an `event` label; keep label cardinality low (never label by us
 
 1. **Row 1, the queue:** queue size, admitted-up-to, active sessions, admission rate.
 2. **Row 2, the sale:** units available, holds per second, bookings by status, capture-to-confirm p99.
-3. **Row 3, correctness:** five invariant tiles, I1 to I5 (green at 0), reconciliation mismatches, outbox lag, consumer lag.
+3. **Row 3, correctness:** six invariant tiles, I1 to I6 (green at 0), reconciliation mismatches, outbox lag, consumer lag.
 4. **Row 4, health:** p50, p95 and p99 per endpoint; error rates; Valkey and PostgreSQL CPU.
 
 This dashboard, recorded live during a load test, is the centerpiece of your demo video.
@@ -2197,7 +2200,7 @@ The dates are illustrative. The gates are not.
 ### 17.15 Definition of complete (v1.0)
 
 - [ ] Every service in 5.2 is built and starts with `make up`.
-- [ ] Invariants I1 to I5 are enforced and continuously audited; F1 is verified by E6.
+- [ ] Invariants I1 to I6 are enforced and continuously audited; F1 is verified by E6.
 - [ ] E1 to E6 pass, with results committed alongside hardware notes.
 - [ ] The section 2.4 SLOs are measured, and any miss is explained.
 - [ ] Runbooks RB-1 to RB-5, plus each service's runbook, are written and practised.

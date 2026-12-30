@@ -150,7 +150,7 @@ func runPurchase(ctx context.Context, o options) (*Report, error) {
 
 	bm := booking.NewMetrics(reg)
 	bookings := booking.NewService(pool, inv, intents{payments}, booking.Config{Grace: 3 * time.Minute}, bm, quiet)
-	saga := booking.NewSaga(pool, inv, bm, quiet)
+	saga := booking.NewSaga(pool, inv, payments, bm, quiet)
 	poller := payment.NewPoller(payments, time.Second, time.Second, 200, quiet)
 
 	// Buyers share user IDs in groups of buyers-per-user, so the per-user

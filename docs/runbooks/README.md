@@ -15,7 +15,7 @@ during the chaos experiments (task 5.7; `loadtest/results/README.md`).
 
 Every alert says which runbook it needs: `alerts.md`. The service
 runbooks, by service: `inventory.md` (RB-INV), `queue.md` (RB-Q),
-`saga.md` (booking-svc's saga and refunds), `payment.md`, `auditor.md`
+`saga.md` (RB-SAGA, booking-svc's saga and refunds), `payment.md`, `auditor.md`
 (RB-AUD, the correctness alerts), `valkey.md` (RB-VK, failover) and
 `sale.md`.
 

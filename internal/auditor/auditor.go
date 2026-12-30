@@ -1,4 +1,4 @@
-// Package auditor continuously checks HoldFast's invariants I1 to I5 from
+// Package auditor continuously checks HoldFast's invariants I1 to I6 from
 // the stores themselves and publishes the number of violations of each as
 // holdfast_invariant_violations{invariant}. Every value must stay 0; an alert
 // pages when one does not (deploy/alerting).
@@ -33,10 +33,11 @@ const (
 	I3 = "I3" // money safety
 	I4 = "I4" // per-user cap
 	I5 = "I5" // no lost units
+	I6 = "I6" // no unpaid sale (P67)
 )
 
 // Invariants lists them in order.
-var Invariants = []string{I1, I2, I3, I4, I5}
+var Invariants = []string{I1, I2, I3, I4, I5, I6}
 
 // Config tunes the auditor.
 type Config struct {
@@ -93,6 +94,7 @@ type Report map[string]int64
 func (a *Auditor) Check(ctx context.Context) (Report, error) {
 	checks := map[string]func(context.Context) (int64, error){
 		I1: a.oversold, I2: a.doubleCharged, I3: a.moneyUnresolved, I4: a.overCap, I5: a.lostHolds,
+		I6: a.unpaidSales,
 	}
 	report := Report{}
 	var errs []error
@@ -176,6 +178,23 @@ func (a *Auditor) moneyUnresolved(ctx context.Context) (int64, error) {
 		  AND c.captured_at < now() - make_interval(secs => $1)
 		  AND (i.status = 'REFUND_PENDING' OR b.status IS DISTINCT FROM 'CONFIRMED')`,
 		a.cfg.MoneyDeadline.Seconds())
+}
+
+// unpaidSales (I6): CONFIRMED bookings with no captured payment: no intent
+// for the booking whose capture is booked in the ledger. I3 looks from the
+// money to the bookings; this looks from the bookings to the money, so a
+// ticket sold without payment (a forged event, P67) shows up. There is no
+// deadline: the saga confirms only after payment-svc has recorded the
+// capture, so a confirmed booking is paid the moment it exists.
+func (a *Auditor) unpaidSales(ctx context.Context) (int64, error) {
+	return a.count(ctx, `
+		SELECT count(*) FROM booking.bookings b
+		WHERE b.status = 'CONFIRMED'
+		  AND NOT EXISTS (
+		    SELECT 1 FROM payment.payment_intents i
+		    JOIN payment.ledger_entries l ON l.intent_id = i.id AND l.account = 'psp_receivable' AND l.direction = 'D'
+		    WHERE i.booking_id = b.id
+		  )`)
 }
 
 // overCap (I4): (event, user) pairs whose units held for payment or bought

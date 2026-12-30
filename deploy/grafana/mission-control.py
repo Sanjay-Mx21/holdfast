@@ -1,7 +1,7 @@
 """Generates deploy/grafana/dashboards/mission-control.json (design doc 12.4).
 
 Run from anywhere: python3 deploy/grafana/mission-control.py. Edit this file,
-not the JSON, so the 34 panels stay consistent.
+not the JSON, so the 35 panels stay consistent.
 """
 import json
 import os
@@ -139,12 +139,12 @@ add(series("Holds per second by result", [('sum by (result) (rate(holdfast_holds
 row("Correctness: these must stay at zero")
 tiles = []
 names = {"I1": "I1 no oversell", "I2": "I2 no double charge", "I3": "I3 money safety",
-         "I4": "I4 per-user cap", "I5": "I5 no lost units"}
-for i, inv in enumerate(["I1", "I2", "I3", "I4", "I5"]):
-    tiles.append(stat(names[inv], [(f'max(holdfast_invariant_violations{{invariant="{inv}"}})', "")], i * 4, 4,
+         "I4": "I4 per-user cap", "I5": "I5 no lost units", "I6": "I6 no unpaid sale"}
+for i, inv in enumerate(["I1", "I2", "I3", "I4", "I5", "I6"]):
+    tiles.append(stat(names[inv], [(f'max(holdfast_invariant_violations{{invariant="{inv}"}})', "")], i * 3, 3,
                       desc="Published by the invariant auditor (cmd/auditor). Green at 0, red above; grey with no data means the auditor is not reporting.",
                       thresholds=green_red, no_value="no data: auditor down?"))
-tiles.append(stat("Reconciliation mismatches", [('sum(increase(holdfast_recon_mismatch_total{type=~"amount_mismatch|capture_unknown_to_psp|refund_unknown_to_holdfast|unknown_order"}[$__range]))', "")], 20, 4,
+tiles.append(stat("Reconciliation mismatches", [('sum(increase(holdfast_recon_mismatch_total{type=~"amount_mismatch|capture_unknown_to_psp|refund_unknown_to_holdfast|unknown_order"}[$__range]))', "")], 18, 6,
                   desc="Differences with the provider that need a human (payment-svc's reconciler), in the dashboard's time range.", thresholds=green_red, no_value="no data: reconciler down?"))
 add(*tiles, height=4)
 add(series("Outbox lag", [('max by (schema) (holdfast_outbox_lag_seconds)', "{{schema}}")], 0, 8, unit="s",

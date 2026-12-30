@@ -26,6 +26,7 @@ the rows: connect with `docker compose exec postgres psql -U holdfast holdfast`.
 | I3 money safety | Money captured over 15 minutes ago whose booking is not confirmed and that is not refunded | See `MoneySafetyBreach` below |
 | I4 per-user cap | A user with more units held for payment or bought than the event allows | `booking.bookings` (`PENDING_PAYMENT`, `CONFIRMED`) and `booking.user_event_purchases` for the event and user |
 | I5 no lost units | Holds still in inventory's expiry index 5 minutes past their expiry: the sweeper is not releasing them | `valkey-cli ZRANGEBYSCORE "inv:{<event>}:expiry" -inf <now-5min in ms>`; then the inventory runbook's sweeper section (RB-INV-2) |
+| I6 no unpaid sale | A confirmed booking with no captured payment in the ledger | See `UnpaidSale` below (RB-AUD-6) |
 
 A violation that disappears by itself was transient (I5 during a sweeper
 restart, for example). One that stays is a defect: record it as an issue.
@@ -103,3 +104,25 @@ at confirmation and refunded.
 (`holdfastctl inventory rebuild --event E`, RB-INV-4; `--dry-run` first
 shows what it will change), check that the gauge is back to 0, and
 unfreeze.
+
+## RB-AUD-6 `UnpaidSale`
+
+**Symptom:** I6 is above 0: a booking is `CONFIRMED`, but no payment for it
+was captured (no intent for the booking whose capture is in the ledger).
+
+**Cause:** the saga confirms only captures that payment-svc's own records
+back (task 6.3, P67), so this needs a defect in that check, or a row
+written or changed by hand. A forged `payment.captured.v1` event alone is
+refused (`UnverifiedCapture`, RB-SAGA-1).
+
+**Do:**
+
+1. Freeze the sale (RB-1).
+2. List the bookings: the I6 query in `internal/auditor/auditor.go` without
+   `count(*)`. For each, read its intent in `payment.payment_intents` (by
+   `booking_id`) and its ledger entries.
+3. Read booking-svc's logs for the booking ID: which message confirmed it,
+   and what payment-svc answered.
+4. A ticket sold without payment is the business's loss, not the buyer's
+   fault: decide with the organiser whether to honour it, and record the
+   defect as an issue before unfreezing.

@@ -35,6 +35,49 @@ tests:
               description: "Money was taken and the booking is neither confirmed nor refunded (invariant I3). Check the reconciler's findings and the saga's dead-letter topic (RB-3, RB-4)."
               runbook: docs/runbooks/auditor.md
 
+  # P67: an unpaid sale pages twice (InvariantViolation and UnpaidSale); a
+  # refused capture pages once, and stops after 15 minutes without another.
+  - interval: 15s
+    input_series:
+      - series: 'holdfast_invariant_violations{invariant="I6"}'
+        values: '0 0 1x6'
+      - series: 'holdfast_booking_saga_skipped_total{reason="unverified_capture", instance="booking:9090"}'
+        values: '0 0 1x80'
+    alert_rule_test:
+      - eval_time: 15s
+        alertname: UnpaidSale
+        exp_alerts: []
+      - eval_time: 1m
+        alertname: UnpaidSale
+        exp_alerts:
+          - exp_labels: { severity: page, invariant: I6 }
+            exp_annotations:
+              summary: "1 confirmed booking(s) with no captured payment"
+              description: "Tickets were sold without the money (invariant I6). Freeze the sale (runbook RB-1) and find the bookings with the I6 query in internal/auditor/auditor.go."
+              runbook: docs/runbooks/auditor.md
+      - eval_time: 1m
+        alertname: InvariantViolation
+        exp_alerts:
+          - exp_labels: { severity: page, invariant: I6 }
+            exp_annotations:
+              summary: "Invariant I6 is violated (1 found by the auditor)"
+              description: "The auditor found 1 violation(s) of I6. Freeze the sale (runbook RB-1), then find the records with the queries in internal/auditor/auditor.go."
+              runbook: docs/runbooks/auditor.md
+      - eval_time: 15s
+        alertname: UnverifiedCapture
+        exp_alerts: []
+      - eval_time: 1m
+        alertname: UnverifiedCapture
+        exp_alerts:
+          - exp_labels: { severity: page }
+            exp_annotations:
+              summary: "The booking saga refused capture events that payment-svc does not back"
+              description: "Someone or something wrote a payment.captured event that payment-svc never recorded, for an intent it did not capture, or for another booking or amount. No ticket was sold for it. Do not replay it: booking-svc's error logs name each one (runbook RB-SAGA-1)."
+              runbook: docs/runbooks/saga.md
+      - eval_time: 20m
+        alertname: UnverifiedCapture
+        exp_alerts: []
+
   # Inventory drift must last 2 minutes: a purchase between the auditor's
   # two reads shows for a moment.
   - interval: 15s
