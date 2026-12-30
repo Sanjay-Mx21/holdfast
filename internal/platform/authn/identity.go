@@ -31,7 +31,7 @@ func WithAccess(ctx context.Context, c *AccessClaims) context.Context {
 // (UserFrom), and the claims, role included, are available through
 // AccessFrom. With allowDevHeader, a request carrying no token may instead
 // name its user in X-Dev-User-Id (development and load tests only; services
-// refuse it in production). A token that is present but fails verification
+// refuse it outside development and test). A token that is present but fails verification
 // is refused: it never falls back to the header.
 func RequireUser(v *AccessVerifier, allowDevHeader bool) httpx.Middleware {
 	dev := RequireDevIdentity()

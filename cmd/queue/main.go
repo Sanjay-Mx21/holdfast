@@ -57,7 +57,7 @@ type config struct {
 	AccessJWKSURL string `env:"ACCESS_JWKS_URL"`
 	// DevIdentity also accepts the X-Dev-User-Id header on requests that carry
 	// no token, for development and load tests (E2 simulates 50,000 buyers
-	// with it). Never allowed in production.
+	// with it). Only in development and test (P71).
 	DevIdentity bool `env:"DEV_IDENTITY" envDefault:"false"`
 
 	JoinIPBurst       int     `env:"JOIN_IP_BURST" envDefault:"30"`
@@ -122,7 +122,7 @@ type config struct {
 	// Proof of work at join (internal/pow): challenges of POW_DIFFICULTY
 	// bits, one bit more per doubling of the challenge rate above
 	// POW_SURGE_RATE per second (per replica), up to POW_MAX_DIFFICULTY. 0
-	// turns it off, for development and load tests; never in production.
+	// turns it off, for development and load tests; only in development and test.
 	// POW_SECRET signs challenges and must be the same on every replica.
 	PoWDifficulty    int           `env:"POW_DIFFICULTY" envDefault:"18"`
 	PoWMaxDifficulty int           `env:"POW_MAX_DIFFICULTY" envDefault:"22"`
@@ -154,8 +154,8 @@ func (c *config) limits() queue.Limits {
 
 func (c *config) Validate() error {
 	errs := []error{cfgpkg.ValidateAll(c.Service, c.HTTP, c.Valkey, c.Postgres)}
-	if len(c.AdminToken) < 32 {
-		errs = append(errs, errors.New("ADMIN_TOKEN must be at least 32 characters"))
+	if err := c.Service.CheckSecret("ADMIN_TOKEN", c.AdminToken); err != nil {
+		errs = append(errs, err)
 	}
 	if _, err := c.trustedProxies(); err != nil {
 		errs = append(errs, err)
@@ -172,8 +172,8 @@ func (c *config) Validate() error {
 	if c.AdmissionRescanInterval < 100*time.Millisecond || c.AdmissionRescanInterval > time.Minute {
 		errs = append(errs, errors.New("ADMISSION_RESCAN_INTERVAL must be between 100ms and 1m"))
 	}
-	if c.DevIdentity && c.Service.Environment == "production" {
-		errs = append(errs, errors.New("DEV_IDENTITY must not be enabled in production: anyone could claim any user ID"))
+	if c.DevIdentity && !c.Service.AllowsDevSettings() {
+		errs = append(errs, errors.New("DEV_IDENTITY must not be enabled outside development and test: anyone could claim any user ID"))
 	}
 	if c.AccessJWKSURL == "" && !c.DevIdentity {
 		errs = append(errs, errors.New("set ACCESS_JWKS_URL (auth-svc's key set) so buyers can sign in"))
@@ -216,12 +216,12 @@ func (c *config) Validate() error {
 		errs = append(errs, errors.New("AIMD_LATENCY_SLO and AIMD_MIN_CALLS must be positive, and AIMD_MAX_ERROR_RATIO, AIMD_STEP and AIMD_FLOOR fractions above 0"))
 	}
 	switch {
-	case c.PoWDifficulty == 0 && c.Service.Environment == "production":
-		errs = append(errs, errors.New("POW_DIFFICULTY must not be 0 in production: joins would need no proof of work"))
+	case c.PoWDifficulty == 0 && !c.Service.AllowsDevSettings():
+		errs = append(errs, errors.New("POW_DIFFICULTY must not be 0 outside development and test: joins would need no proof of work"))
 	case c.PoWDifficulty < 0 || c.PoWDifficulty > c.PoWMaxDifficulty || c.PoWMaxDifficulty > pow.MaxDifficulty:
 		errs = append(errs, fmt.Errorf("POW_DIFFICULTY and POW_MAX_DIFFICULTY must satisfy 0 <= difficulty <= max <= %d", pow.MaxDifficulty))
-	case c.PoWDifficulty > 0 && len(c.PoWSecret) < 32:
-		errs = append(errs, errors.New("POW_SECRET must be at least 32 characters (the same on every replica)"))
+	case c.PoWDifficulty > 0 && c.Service.CheckSecret("POW_SECRET", c.PoWSecret) != nil:
+		errs = append(errs, fmt.Errorf("%w (the same on every replica)", c.Service.CheckSecret("POW_SECRET", c.PoWSecret)))
 	case c.PoWDifficulty > 0 && c.PoWSurgeRate <= 0:
 		errs = append(errs, errors.New("POW_SURGE_RATE must be above 0"))
 	case c.PoWDifficulty > 0 && (c.PoWChallengeTTL < 10*time.Second || c.PoWChallengeTTL > 10*time.Minute):

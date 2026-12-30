@@ -85,3 +85,40 @@ func TestMalformedValuesAreReportedByVariableName(t *testing.T) {
 		}
 	}
 }
+
+// TestDevSettingsOnlyInDevelopmentAndTest is P71: staging is often reachable
+// from the internet, so development-only settings are refused there too.
+func TestDevSettingsOnlyInDevelopmentAndTest(t *testing.T) {
+	for env, want := range map[string]bool{"development": true, "test": true, "staging": false, "production": false} {
+		if got := (Service{Environment: env}).AllowsDevSettings(); got != want {
+			t.Errorf("%s: AllowsDevSettings = %v, want %v", env, got, want)
+		}
+	}
+}
+
+// TestPlaceholderSecretsOnlyInDevelopmentAndTest is P72: the repository's
+// own placeholder secrets are long enough but public.
+func TestPlaceholderSecretsOnlyInDevelopmentAndTest(t *testing.T) {
+	placeholder := "dev-only-admin-token-change-me-0123456789" // compose.yaml's fallback
+	own := "3b1f9c0e7a5d4e2f8c6b0a9d1e3f5a7c"
+	for _, env := range []string{"development", "test"} {
+		s := Service{Environment: env}
+		if err := s.CheckSecret("ADMIN_TOKEN", placeholder); err != nil {
+			t.Errorf("%s: the placeholder refused: %v", env, err)
+		}
+	}
+	for _, env := range []string{"staging", "production"} {
+		s := Service{Environment: env}
+		for _, v := range []string{placeholder, "my-token-CHANGEME-0123456789abcdef", "an-example-secret-0123456789abcdef"} {
+			if err := s.CheckSecret("ADMIN_TOKEN", v); err == nil || !strings.Contains(err.Error(), "ADMIN_TOKEN") {
+				t.Errorf("%s: %q accepted (%v), want refused naming ADMIN_TOKEN", env, v, err)
+			}
+		}
+		if err := s.CheckSecret("ADMIN_TOKEN", own); err != nil {
+			t.Errorf("%s: a real secret refused: %v", env, err)
+		}
+	}
+	if err := (Service{Environment: "development"}).CheckSecret("POW_SECRET", "short"); err == nil || err.Error() != "POW_SECRET must be at least 32 characters" {
+		t.Errorf("a short secret: %v", err)
+	}
+}

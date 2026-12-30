@@ -29,9 +29,9 @@ func WithUser(ctx context.Context, userID string) context.Context {
 
 // RequireDevIdentity trusts the X-Dev-User-Id header as the caller's identity.
 // It exists only so the waiting room can be built before auth-svc: anyone can
-// claim any user ID with it, so a service must never enable it in production
-// (queue-svc refuses to start if asked to). The ID must be a canonical UUID;
-// it is stored lower-cased.
+// claim any user ID with it, so a service must never enable it outside
+// development and test (queue-svc and booking-svc refuse to start if asked
+// to). The ID must be a canonical UUID; it is stored lower-cased.
 func RequireDevIdentity() httpx.Middleware {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

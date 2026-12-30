@@ -58,11 +58,11 @@ func (c *config) Validate() error {
 			errs = append(errs, fmt.Errorf("%s must be an http(s) URL", name))
 		}
 	}
-	if len(c.WebhookSecret) < 32 {
-		errs = append(errs, errors.New("WEBHOOK_SECRET must be at least 32 characters"))
+	if err := c.Service.CheckSecret("WEBHOOK_SECRET", c.WebhookSecret); err != nil {
+		errs = append(errs, err)
 	}
-	if len(c.AdminToken) < 32 {
-		errs = append(errs, errors.New("ADMIN_TOKEN must be at least 32 characters"))
+	if err := c.Service.CheckSecret("ADMIN_TOKEN", c.AdminToken); err != nil {
+		errs = append(errs, err)
 	}
 	if c.RefundDelay < 0 || c.RefundDelay > 10*time.Minute {
 		errs = append(errs, errors.New("REFUND_DELAY must be between 0 and 10m"))

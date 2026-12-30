@@ -1457,6 +1457,7 @@ Clients balance calls over every replica: they use `round_robin` over the addres
 | Forged webhooks | HMAC-SHA256 with constant-time comparison; secret rotation | payment-svc |
 | Forged events on the message bus (anyone who can write to Kafka) | A capture event is a claim: the saga confirms a booking only when payment-svc's own record of the intent backs it (`GetIntent`: the booking's intent, its amount, captured); refused events go to the dead-letter topic and page (`UnverifiedCapture`); the auditor's I6 counts confirmed bookings without a captured payment (task 6.3, P67) | booking-svc, payment-svc, auditor |
 | Data exposure | Phone stored as an HMAC plus last 4 digits; OTPs and refresh tokens stored hashed; least-privilege database roles | auth-svc, PostgreSQL |
+| A deployment running on development settings or public secrets | Development-only settings (`DEV_IDENTITY`, `DEV_SMS_INBOX`, `POW_DIFFICULTY=0`) are refused outside development and test, staging included; outside them, a secret that looks like one of the repository's placeholders (`dev-only`, `change-me`, `example`) stops the service starting (task 6.3, P71 and P72) | every service's configuration |
 | Supply-chain risk | Pinned images; distroless, non-root containers; `govulncheck`; Trivy; Dependabot or Renovate | CI |
 
 **Mapping to the OWASP API Security Top 10 (2023)** [8]:

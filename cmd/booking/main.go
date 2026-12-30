@@ -51,7 +51,7 @@ type config struct {
 	AccessJWKSURL string `env:"ACCESS_JWKS_URL"`
 	// DevIdentity also accepts the X-Dev-User-Id header on requests that carry
 	// no token, for development and load tests (E2 simulates 50,000 buyers
-	// with it). Never allowed in production.
+	// with it). Only in development and test (P71).
 	DevIdentity bool `env:"DEV_IDENTITY" envDefault:"false"`
 
 	// inventory-svc's internal gRPC API, and the key booking-svc signs its
@@ -88,8 +88,8 @@ func (c *config) Validate() error {
 	if c.OutboxInterval < 10*time.Millisecond || c.OutboxInterval > time.Minute {
 		errs = append(errs, errors.New("OUTBOX_INTERVAL must be between 10ms and 1m"))
 	}
-	if c.DevIdentity && c.Service.Environment == "production" {
-		errs = append(errs, errors.New("DEV_IDENTITY must not be enabled in production: anyone could claim any user ID"))
+	if c.DevIdentity && !c.Service.AllowsDevSettings() {
+		errs = append(errs, errors.New("DEV_IDENTITY must not be enabled outside development and test: anyone could claim any user ID"))
 	}
 	if c.AccessJWKSURL == "" && !c.DevIdentity {
 		errs = append(errs, errors.New("set ACCESS_JWKS_URL (auth-svc's key set) so buyers can sign in"))

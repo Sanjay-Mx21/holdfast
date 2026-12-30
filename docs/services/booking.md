@@ -223,7 +223,7 @@ defined in `internal/platform/config` and `internal/platform/otel`.
 | Variable | Default | Meaning |
 |---|---|---|
 | `ACCESS_JWKS_URL` | none | auth-svc's key set (`http://auth:8080/.well-known/jwks.json` in Compose): buyers are identified by its access tokens. Required unless `DEV_IDENTITY` is on; readiness waits until a key is known |
-| `DEV_IDENTITY` | `false` | Also accept `X-Dev-User-Id` from requests without a token (development, load tests; refused in production) |
+| `DEV_IDENTITY` | `false` | Also accept `X-Dev-User-Id` from requests without a token (development, load tests; refused outside development and test, P71) |
 | `INVENTORY_GRPC_ADDR` | `inventory:7070` | inventory-svc's internal gRPC API |
 | `SERVICE_PRIVATE_KEY_FILE` | required | booking-svc's Ed25519 key for service tokens; inventory-svc and payment-svc trust the public half |
 | `INVENTORY_TIMEOUT` | `800ms` | Deadline of each inventory call, retries included |

@@ -140,6 +140,39 @@ func (s Service) Validate() error {
 // IsProduction reports whether the process runs in production.
 func (s Service) IsProduction() bool { return s.Environment == "production" }
 
+// AllowsDevSettings reports whether settings that are safe only on a
+// developer's machine may be on: DEV_IDENTITY (anyone can name any user),
+// DEV_SMS_INBOX (anyone can read sign-in codes), POW_DIFFICULTY=0. Only in
+// development and test: a staging stack is often reachable from the
+// internet, so it is refused there as in production (task 6.3, P71).
+func (s Service) AllowsDevSettings() bool {
+	return s.Environment == "development" || s.Environment == "test"
+}
+
+// placeholders mark the secrets HoldFast's own files carry (compose.yaml's
+// fallbacks such as "dev-only-admin-token-change-me-...", .env.example):
+// anyone who can read the repository knows them.
+var placeholders = []string{"dev-only", "change-me", "changeme", "example"}
+
+// CheckSecret checks the secret setting name: at least 32 characters, and,
+// outside development and test, not one of the repository's placeholders,
+// which pass the length check but are public (P72).
+func (s Service) CheckSecret(name, value string) error {
+	if len(value) < 32 {
+		return fmt.Errorf("%s must be at least 32 characters", name)
+	}
+	if s.AllowsDevSettings() {
+		return nil
+	}
+	low := strings.ToLower(value)
+	for _, p := range placeholders {
+		if strings.Contains(low, p) {
+			return fmt.Errorf("%s looks like a placeholder from the repository (it contains %q): set a secret of your own outside development and test", name, p)
+		}
+	}
+	return nil
+}
+
 // HTTP configures the public and internal (admin) HTTP servers.
 type HTTP struct {
 	Addr              string        `env:"HTTP_ADDR" envDefault:":8080"`

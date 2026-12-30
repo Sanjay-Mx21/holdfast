@@ -47,14 +47,14 @@ type config struct {
 	OTPResend   time.Duration `env:"OTP_RESEND_AFTER" envDefault:"30s"`
 	OTPPerHour  int           `env:"OTP_MAX_PER_HOUR" envDefault:"5"`
 	// DevSMSInbox serves the mock SMS inbox at GET /v1/auth/dev/inbox, so the
-	// code can be read in development. Never in production.
+	// code can be read in development. Only in development and test (P71).
 	DevSMSInbox bool `env:"DEV_SMS_INBOX" envDefault:"false"`
 }
 
 func (c *config) Validate() error {
 	errs := []error{cfgpkg.ValidateAll(c.Service, c.HTTP, c.Postgres)}
-	if len(c.PhonePepper) < 32 {
-		errs = append(errs, errors.New("PHONE_PEPPER must be at least 32 characters"))
+	if err := c.Service.CheckSecret("PHONE_PEPPER", c.PhonePepper); err != nil {
+		errs = append(errs, err)
 	}
 	if c.AccessTTL < time.Minute || c.AccessTTL > time.Hour {
 		errs = append(errs, errors.New("ACCESS_TTL must be between 1m and 1h"))
@@ -68,8 +68,8 @@ func (c *config) Validate() error {
 	if c.OTPResend < time.Second || c.OTPPerHour < 1 || c.OTPPerHour > 60 {
 		errs = append(errs, errors.New("OTP_RESEND_AFTER must be at least 1s and OTP_MAX_PER_HOUR 1 to 60"))
 	}
-	if c.Service.Environment == "production" && c.DevSMSInbox {
-		errs = append(errs, errors.New("DEV_SMS_INBOX must not be enabled in production: anyone could read sign-in codes"))
+	if c.DevSMSInbox && !c.Service.AllowsDevSettings() {
+		errs = append(errs, errors.New("DEV_SMS_INBOX must not be enabled outside development and test: anyone could read sign-in codes"))
 	}
 	return errors.Join(errs...)
 }
