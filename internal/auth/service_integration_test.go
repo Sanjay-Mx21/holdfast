@@ -22,6 +22,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/prometheus/client_golang/prometheus"
 
@@ -88,12 +90,24 @@ func (f *fixture) code(t *testing.T, p string) string {
 	return c[1]
 }
 
-func (f *fixture) signIn(t *testing.T, p string) Session {
+// challenge is the phone's latest challenge: what the browser that asked for
+// the code holds in its cookie. uuid.Nil when there is none.
+func (f *fixture) challenge(t *testing.T, p string) uuid.UUID {
 	t.Helper()
-	if err := f.svc.RequestOTP(ctx, p); err != nil {
+	var id uuid.UUID
+	err := f.pool.QueryRow(ctx, `SELECT id FROM auth.otp_challenges WHERE phone_hmac = $1 ORDER BY created_at DESC LIMIT 1`, f.svc.mac("phone", p)).Scan(&id)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		t.Fatal(err)
 	}
-	s, err := f.svc.VerifyOTP(ctx, p, f.code(t, p))
+	return id
+}
+
+func (f *fixture) signIn(t *testing.T, p string) Session {
+	t.Helper()
+	if _, err := f.svc.RequestOTP(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	s, err := f.svc.VerifyOTP(ctx, f.challenge(t, p), p, f.code(t, p))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -146,51 +160,124 @@ func TestSignInWithACode(t *testing.T) {
 func TestCodesAreLimitedAndUsedOnce(t *testing.T) {
 	f := newFixture(t, Config{MaxAttempts: 3})
 	p := phone()
-	if err := f.svc.RequestOTP(ctx, p); err != nil {
+	if _, err := f.svc.RequestOTP(ctx, p); err != nil {
 		t.Fatal(err)
 	}
 	code := f.code(t, p)
 	for i := range 3 {
-		if _, err := f.svc.VerifyOTP(ctx, p, wrongCode(code)); !errors.Is(err, ErrInvalidCode) {
+		if _, err := f.svc.VerifyOTP(ctx, f.challenge(t, p), p, wrongCode(code)); !errors.Is(err, ErrInvalidCode) {
 			t.Fatalf("wrong guess %d: %v", i+1, err)
 		}
 	}
-	if _, err := f.svc.VerifyOTP(ctx, p, code); !errors.Is(err, ErrInvalidCode) {
+	if _, err := f.svc.VerifyOTP(ctx, f.challenge(t, p), p, code); !errors.Is(err, ErrInvalidCode) {
 		t.Fatalf("the right code after the attempts ran out: %v, want refused", err)
 	}
 
 	g := newFixture(t, Config{})
 	q := phone()
-	if err := g.svc.RequestOTP(ctx, q); err != nil {
+	if _, err := g.svc.RequestOTP(ctx, q); err != nil {
 		t.Fatal(err)
 	}
 	c := g.code(t, q)
-	if _, err := g.svc.VerifyOTP(ctx, q, c); err != nil {
+	if _, err := g.svc.VerifyOTP(ctx, g.challenge(t, q), q, c); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := g.svc.VerifyOTP(ctx, q, c); !errors.Is(err, ErrInvalidCode) {
+	if _, err := g.svc.VerifyOTP(ctx, g.challenge(t, q), q, c); !errors.Is(err, ErrInvalidCode) {
 		t.Fatalf("a code used twice: %v", err)
 	}
 	for _, bad := range []string{"12345", "abcdef", ""} {
-		if _, err := g.svc.VerifyOTP(ctx, q, bad); !errors.Is(err, ErrInvalidCode) {
+		if _, err := g.svc.VerifyOTP(ctx, g.challenge(t, q), q, bad); !errors.Is(err, ErrInvalidCode) {
 			t.Fatalf("code %q: %v", bad, err)
 		}
 	}
-	if _, err := g.svc.VerifyOTP(ctx, "123", c); !errors.Is(err, ErrInvalidPhone) {
+	if _, err := g.svc.VerifyOTP(ctx, g.challenge(t, "123"), "123", c); !errors.Is(err, ErrInvalidPhone) {
 		t.Fatalf("a bad phone: %v", err)
+	}
+}
+
+// TestStrangersCannotUseUpTheOwnersCode is P68: a code's attempts belong to
+// the client that asked for it. Someone who knows the phone number, guessing
+// without the challenge or with a challenge of their own, cannot lock the
+// owner out.
+func TestStrangersCannotUseUpTheOwnersCode(t *testing.T) {
+	f := newFixture(t, Config{MaxAttempts: 3})
+	p := phone()
+	mine, err := f.svc.RequestOTP(ctx, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	code := f.code(t, p)
+	// Guesses with no challenge, or one made up: refused, and they cost the
+	// owner's code nothing.
+	for range 10 {
+		for _, c := range []uuid.UUID{uuid.Nil, uuid.Must(uuid.NewV7())} {
+			if _, err := f.svc.VerifyOTP(ctx, c, p, wrongCode(code)); !errors.Is(err, ErrInvalidCode) {
+				t.Fatalf("a guess with challenge %s: %v", c, err)
+			}
+		}
+	}
+	// The stranger asks for a code of their own (past the resend wait) and
+	// spends all its attempts.
+	if _, err := f.pool.Exec(ctx, `UPDATE auth.otp_challenges SET created_at = created_at - interval '1 minute' WHERE id = $1`, mine.ID); err != nil {
+		t.Fatal(err)
+	}
+	theirs, err := f.svc.RequestOTP(ctx, p)
+	if err != nil || theirs.ID == mine.ID {
+		t.Fatalf("the stranger's request: %+v %v", theirs, err)
+	}
+	for range 3 {
+		if _, err := f.svc.VerifyOTP(ctx, theirs.ID, p, code); !errors.Is(err, ErrInvalidCode) {
+			t.Fatalf("the owner's code on the stranger's challenge: %v, want refused", err)
+		}
+	}
+	var attempts int
+	if err := f.pool.QueryRow(ctx, `SELECT attempts FROM auth.otp_challenges WHERE id = $1`, mine.ID).Scan(&attempts); err != nil || attempts != 0 {
+		t.Fatalf("the owner's code took %d attempts (%v), want 0", attempts, err)
+	}
+	// The owner's code still works, with the owner's challenge.
+	if _, err := f.svc.VerifyOTP(ctx, mine.ID, p, code); err != nil {
+		t.Fatalf("the owner's sign-in: %v", err)
+	}
+	// A challenge works only for its own phone.
+	q := phone()
+	other, err := f.svc.RequestOTP(ctx, q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.VerifyOTP(ctx, other.ID, p, f.code(t, q)); !errors.Is(err, ErrInvalidCode) {
+		t.Fatalf("another phone's challenge: %v, want refused", err)
+	}
+}
+
+// TestCodesGoOnlyToAllowedCountries is P70: international texts cost far
+// more, so a bot must not be able to send codes anywhere.
+func TestCodesGoOnlyToAllowedCountries(t *testing.T) {
+	f := newFixture(t, Config{CountryCodes: []string{"91"}})
+	if _, err := f.svc.RequestOTP(ctx, "+14155550100"); !errors.Is(err, ErrInvalidPhone) {
+		t.Fatalf("a US number: %v, want ErrInvalidPhone", err)
+	}
+	if _, ok := f.inbox.Last("+14155550100"); ok {
+		t.Fatal("a code was sent to a country not allowed")
+	}
+	if _, err := f.svc.VerifyOTP(ctx, uuid.Must(uuid.NewV7()), "+14155550100", "123456"); !errors.Is(err, ErrInvalidPhone) {
+		t.Fatalf("verify for a US number: %v, want ErrInvalidPhone", err)
+	}
+	p := phone()
+	if _, err := f.svc.RequestOTP(ctx, p); err != nil {
+		t.Fatalf("an Indian number: %v", err)
 	}
 }
 
 func TestExpiredCodesAreRefused(t *testing.T) {
 	f := newFixture(t, Config{})
 	p := phone()
-	if err := f.svc.RequestOTP(ctx, p); err != nil {
+	if _, err := f.svc.RequestOTP(ctx, p); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.pool.Exec(ctx, `UPDATE auth.otp_challenges SET expires_at = now() - interval '1 second' WHERE phone_hmac = $1`, f.svc.mac("phone", p)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.svc.VerifyOTP(ctx, p, f.code(t, p)); !errors.Is(err, ErrInvalidCode) {
+	if _, err := f.svc.VerifyOTP(ctx, f.challenge(t, p), p, f.code(t, p)); !errors.Is(err, ErrInvalidCode) {
 		t.Fatalf("an expired code: %v", err)
 	}
 }
@@ -198,7 +285,8 @@ func TestExpiredCodesAreRefused(t *testing.T) {
 func TestConcurrentGuessesSignInOnce(t *testing.T) {
 	f := newFixture(t, Config{MaxAttempts: 10})
 	p := phone()
-	if err := f.svc.RequestOTP(ctx, p); err != nil {
+	ch, err := f.svc.RequestOTP(ctx, p)
+	if err != nil {
 		t.Fatal(err)
 	}
 	code := f.code(t, p)
@@ -209,7 +297,7 @@ func TestConcurrentGuessesSignInOnce(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if _, err := f.svc.VerifyOTP(ctx, p, code); err == nil {
+			if _, err := f.svc.VerifyOTP(ctx, ch.ID, p, code); err == nil {
 				mu.Lock()
 				ok++
 				mu.Unlock()
@@ -225,11 +313,11 @@ func TestConcurrentGuessesSignInOnce(t *testing.T) {
 func TestCodeRequestsAreRateLimited(t *testing.T) {
 	f := newFixture(t, Config{ResendAfter: 30 * time.Second})
 	p := phone()
-	if err := f.svc.RequestOTP(ctx, p); err != nil {
+	if _, err := f.svc.RequestOTP(ctx, p); err != nil {
 		t.Fatal(err)
 	}
 	var limited *RateLimited
-	if err := f.svc.RequestOTP(ctx, p); !errors.As(err, &limited) || limited.RetryAfter <= 0 || limited.RetryAfter > 30*time.Second {
+	if _, err := f.svc.RequestOTP(ctx, p); !errors.As(err, &limited) || limited.RetryAfter <= 0 || limited.RetryAfter > 30*time.Second {
 		t.Fatalf("a second request at once: %v", err)
 	}
 	// Concurrent requests for one phone: the lock lets exactly one through.
@@ -242,7 +330,7 @@ func TestCodeRequestsAreRateLimited(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if g.svc.RequestOTP(ctx, q) == nil {
+			if _, err := g.svc.RequestOTP(ctx, q); err == nil {
 				mu.Lock()
 				sent++
 				mu.Unlock()
@@ -257,12 +345,12 @@ func TestCodeRequestsAreRateLimited(t *testing.T) {
 	h := newFixture(t, Config{ResendAfter: time.Millisecond, MaxPerHour: 3})
 	r := phone()
 	for i := range 3 {
-		if err := h.svc.RequestOTP(ctx, r); err != nil {
+		if _, err := h.svc.RequestOTP(ctx, r); err != nil {
 			t.Fatalf("request %d: %v", i+1, err)
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
-	if err := h.svc.RequestOTP(ctx, r); !errors.As(err, &limited) || limited.RetryAfter < 59*time.Minute {
+	if _, err := h.svc.RequestOTP(ctx, r); !errors.As(err, &limited) || limited.RetryAfter < 59*time.Minute {
 		t.Fatalf("a fourth request in the hour: %v", err)
 	}
 }
@@ -377,9 +465,24 @@ func TestHTTPAPI(t *testing.T) {
 		t.Cleanup(func() { _ = resp.Body.Close() })
 		return resp
 	}
+	cookieNamed := func(resp *http.Response, name string) *http.Cookie {
+		for _, c := range resp.Cookies() {
+			if c.Name == name {
+				return c
+			}
+		}
+		return nil
+	}
 	p := phone()
-	if resp := post("/v1/auth/otp/request", `{"phone":"`+p+`"}`, nil); resp.StatusCode != http.StatusAccepted {
-		t.Fatalf("request: %d", resp.StatusCode)
+	first := post("/v1/auth/otp/request", `{"phone":"`+p+`"}`, nil)
+	if first.StatusCode != http.StatusAccepted {
+		t.Fatalf("request: %d", first.StatusCode)
+	}
+	// The challenge cookie (P68): only this client can use the code.
+	challenge := cookieNamed(first, ChallengeCookie)
+	if challenge == nil || !challenge.HttpOnly || !challenge.Secure || challenge.SameSite != http.SameSiteStrictMode ||
+		challenge.Path != "/v1/auth/otp" || challenge.MaxAge != 300 || challenge.Value != f.challenge(t, p).String() {
+		t.Fatalf("challenge cookie %+v", challenge)
 	}
 	if resp := post("/v1/auth/otp/request", `{"phone":"`+p+`"}`, nil); resp.StatusCode != http.StatusTooManyRequests || resp.Header.Get("Retry-After") == "" {
 		t.Fatalf("a second request: %d %v", resp.StatusCode, resp.Header)
@@ -396,12 +499,19 @@ func TestHTTPAPI(t *testing.T) {
 	_ = resp.Body.Close()
 	code := codeRE.FindStringSubmatch(msg.Text)[1]
 
-	if r := post("/v1/auth/otp/verify", `{"phone":"`+p+`","code":"`+wrongCode(code)+`"}`, nil); r.StatusCode != http.StatusUnauthorized {
+	if r := post("/v1/auth/otp/verify", `{"phone":"`+p+`","code":"`+wrongCode(code)+`"}`, challenge); r.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("a wrong code: %d", r.StatusCode)
 	}
-	r := post("/v1/auth/otp/verify", `{"phone":"`+p+`","code":"`+code+`"}`, nil)
+	// The right code from a client without the challenge: refused.
+	if r := post("/v1/auth/otp/verify", `{"phone":"`+p+`","code":"`+code+`"}`, nil); r.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("the right code without the challenge: %d", r.StatusCode)
+	}
+	r := post("/v1/auth/otp/verify", `{"phone":"`+p+`","code":"`+code+`"}`, challenge)
 	if r.StatusCode != http.StatusOK {
 		t.Fatalf("verify: %d", r.StatusCode)
+	}
+	if c := cookieNamed(r, ChallengeCookie); c == nil || c.MaxAge >= 0 {
+		t.Fatalf("the challenge cookie was not cleared after the sign-in: %+v", c)
 	}
 	body, _ := io.ReadAll(r.Body)
 	var view sessionView

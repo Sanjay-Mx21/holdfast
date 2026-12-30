@@ -346,7 +346,11 @@ stores every 15 seconds and publishes the number of violations of each
   refresh tokens in an httpOnly, SameSite=Strict cookie that rotate on every
   use; presenting a rotated one revokes the whole login. Phones, codes and
   refresh tokens are stored only as HMACs or hashes. Why short-lived access
-  tokens and rotating refresh tokens: ADR 0012.
+  tokens and rotating refresh tokens: ADR 0012. A code can be used only by
+  the browser that asked for it (a challenge cookie), so knowing someone's
+  number is not enough to lock them out; codes go only to the countries in
+  `OTP_COUNTRY_CODES`, and the edge limits code requests and guesses per
+  client address (task 6.3, P68 and P70).
 - queue-svc and booking-svc identify buyers by those access tokens
   (`authn.RequireUser`), verified against auth-svc's JWKS
   (`ACCESS_JWKS_URL`); a token that fails is refused, with no fallback. With

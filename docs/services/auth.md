@@ -40,7 +40,17 @@ Content-Type: application/json
 allowed) or a bare 10-digit Indian mobile number, which gets +91. The answer
 is the same whether or not the phone has an account.
 
-- 400 `INVALID_PHONE`.
+The response sets the **challenge cookie**:
+`hf_otp=<challenge ID>; Path=/v1/auth/otp; HttpOnly; Secure; SameSite=Strict`,
+living as long as the code. The code can be used only with it, so only the
+browser that asked for the code can sign in with it or spend its attempts
+(task 6.3, P68). The ID is a UUIDv7, whose 74 random bits are too many to
+guess.
+
+- 400 `INVALID_PHONE`: not a phone number, or one in a country codes are not
+  sent to (`OTP_COUNTRY_CODES`, 91 by default). Every text costs money, and
+  international ones far more, so a bot cannot have them sent anywhere
+  (SMS pumping, P70).
 - 429 `RATE_LIMITED` with `Retry-After`. Each phone gets at most one code per
   `OTP_RESEND_AFTER` (30 s) and `OTP_MAX_PER_HOUR` (5) codes per hour. The
   edge also allows each client address 5 requests a minute (burst 5).
@@ -56,11 +66,17 @@ Content-Type: application/json
 {"phone": "+919876543210", "code": "482913"}
 ```
 
-The code is checked against the phone's latest open code.
+The code is checked against the challenge named by the `hf_otp` cookie,
+which must be the phone's and still open. A request without it is refused
+like a wrong code. A successful sign-in clears the cookie.
 
-- **Attempts.** Every guess, right or wrong, takes one of the code's
+- **Attempts.** Every guess, right or wrong, takes one of that challenge's
   `OTP_MAX_ATTEMPTS` (5) attempts, in one conditional `UPDATE`. Concurrent
-  guesses cannot exceed the limit.
+  guesses cannot exceed the limit. Someone who knows the phone number but
+  not the challenge cannot spend them: before task 6.3, guesses counted
+  against the phone's latest code, so a stranger could lock its owner out
+  (P68). The edge also allows each client address 10 guesses a minute
+  (burst 10).
 - **Single use.** A correct code is used once (compare-and-set), so 10
   concurrent correct guesses sign in exactly once.
 - **Expiry.** Codes expire after `OTP_TTL` (5 minutes).
@@ -78,7 +94,8 @@ for `REFRESH_TTL` (30 days). It is always Secure: browsers accept Secure
 cookies from `http://localhost`, so development needs no exception.
 
 - **401 `INVALID_CODE`.** One answer for a wrong, expired, used or exhausted
-  code, so nothing is revealed.
+  code, or one asked for in another browser (no or another challenge cookie),
+  so nothing is revealed.
 - **400 `INVALID_PHONE`.**
 
 ### `POST /v1/auth/refresh`
@@ -161,6 +178,7 @@ defined in `internal/platform/config` and `internal/platform/otel`.
 | `OTP_MAX_ATTEMPTS` | `5` | Guesses per code |
 | `OTP_RESEND_AFTER` | `30s` | Minimum time between codes for a phone |
 | `OTP_MAX_PER_HOUR` | `5` | Codes per phone per hour |
+| `OTP_COUNTRY_CODES` | `91` | Calling codes that sign-in codes are sent to, comma-separated, without `+` (P70) |
 | `DEV_SMS_INBOX` | `false` | Serve the mock SMS inbox (refused in production) |
 
 Locally, Compose maps the public port to 8086 and the admin port to 9096.
