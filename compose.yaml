@@ -5,6 +5,13 @@
 # Grafana 3000, PostgreSQL 5432, Valkey 6379 (the replica 6380), Kafka 29092, Redpanda Console 8089,
 # Jaeger 16686, OTLP 4317 (gRPC) and 4318 (HTTP).
 # The 808x API ports bypass the edge and are for debugging only.
+#
+# Every port is published on 127.0.0.1 only (BIND_ADDR): the stack has
+# development passwords, no Valkey password, plaintext Kafka, anonymous
+# Grafana admin and pprof on the admin ports, so other machines on the
+# network must not reach it (task 6.3, P73). For a load generator on another
+# machine (task 6.1), BIND_ADDR=0.0.0.0 publishes them on every interface:
+# allow only that machine through the firewall, and only for the run.
 name: holdfast
 
 services:
@@ -20,7 +27,7 @@ services:
       POSTGRES_USER: holdfast
       POSTGRES_PASSWORD: holdfast
       POSTGRES_DB: holdfast
-    ports: ["5432:5432"]
+    ports: ["${BIND_ADDR:-127.0.0.1}:5432:5432"]
     volumes:
       - postgres-data:/var/lib/postgresql # PostgreSQL 18 images keep data under a versioned subdirectory
     healthcheck:
@@ -50,7 +57,7 @@ services:
     init: true # PID 1 reaps the healthcheck's processes, not Valkey
     entrypoint: ["sh", "/etc/holdfast/entrypoint.sh"]
     command: ["node", "10.251.0.10"]
-    ports: ["6379:6379"]
+    ports: ["${BIND_ADDR:-127.0.0.1}:6379:6379"]
     networks:
       default:
       valkey: { ipv4_address: 10.251.0.10 }
@@ -69,7 +76,7 @@ services:
     init: true
     entrypoint: ["sh", "/etc/holdfast/entrypoint.sh"]
     command: ["node", "10.251.0.11", "10.251.0.10"] # starts as a replica of valkey
-    ports: ["6380:6379"] # for inspection (valkey-cli -p 6380); never written from the host
+    ports: ["${BIND_ADDR:-127.0.0.1}:6380:6379"] # for inspection (valkey-cli -p 6380); never written from the host
     networks:
       default:
       valkey: { ipv4_address: 10.251.0.11 }
@@ -145,7 +152,7 @@ services:
   # Auto-creation is off; topics come from the kafka-topics job below.
   kafka:
     image: apache/kafka:4.3.1
-    ports: ["29092:29092"] # EXTERNAL listener, for clients on the host
+    ports: ["${BIND_ADDR:-127.0.0.1}:29092:29092"] # EXTERNAL listener, for clients on the host
     environment:
       CLUSTER_ID: 4L6g3nShT-eMCtK--X86sw
       KAFKA_NODE_ID: 1
@@ -188,7 +195,7 @@ services:
     image: docker.redpanda.com/redpandadata/console:v3.12.0
     environment:
       KAFKA_BROKERS: kafka:9092
-    ports: ["8089:8080"]
+    ports: ["${BIND_ADDR:-127.0.0.1}:8089:8080"]
     depends_on:
       kafka: { condition: service_healthy }
     restart: unless-stopped
@@ -213,8 +220,8 @@ services:
       OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
     networks: [default, edge]
     ports:
-      - "8083:8080" # public API
-      - "9093:9090" # admin: metrics, health, pprof (never expose in production)
+      - "${BIND_ADDR:-127.0.0.1}:8083:8080" # public API
+      - "${BIND_ADDR:-127.0.0.1}:9093:9090" # admin: metrics, health, pprof (never expose in production)
     volumes:
       - ./.local/keys:/keys:ro
     depends_on:
@@ -243,8 +250,8 @@ services:
       OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
     networks: [default, edge]
     ports:
-      - "8086:8080" # public API (the edge routes /v1/auth/ here)
-      - "9096:9090" # admin: metrics, health, pprof (never expose in production)
+      - "${BIND_ADDR:-127.0.0.1}:8086:8080" # public API (the edge routes /v1/auth/ here)
+      - "${BIND_ADDR:-127.0.0.1}:9096:9090" # admin: metrics, health, pprof (never expose in production)
     volumes:
       - ./.local/keys:/keys:ro
     depends_on:
@@ -270,9 +277,9 @@ services:
       KAFKA_BROKERS: kafka:9092 # the outbox relay publishes payment events
       OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
     ports:
-      - "8084:8080" # public: POST /v1/webhooks/psp
-      - "9094:9090" # admin: metrics, health, pprof (never expose in production)
-      - "7072:7070" # gRPC, for grpcurl while developing
+      - "${BIND_ADDR:-127.0.0.1}:8084:8080" # public: POST /v1/webhooks/psp
+      - "${BIND_ADDR:-127.0.0.1}:9094:9090" # admin: metrics, health, pprof (never expose in production)
+      - "${BIND_ADDR:-127.0.0.1}:7072:7070" # gRPC, for grpcurl while developing
     volumes:
       - ./.local/keys:/keys:ro
     depends_on:
@@ -298,22 +305,22 @@ services:
       WEBHOOK_SECRET: ${PSP_WEBHOOK_SECRET:-dev-only-webhook-secret-change-me-in-any-real-deployment}
       ADMIN_TOKEN: ${ADMIN_TOKEN:-dev-only-admin-token-change-me-0123456789}
     ports:
-      - "8085:8080" # provider API and checkout page
-      - "9095:9090" # admin: faults, reset, stats, metrics (never expose)
+      - "${BIND_ADDR:-127.0.0.1}:8085:8080" # provider API and checkout page
+      - "${BIND_ADDR:-127.0.0.1}:9095:9090" # admin: faults, reset, stats, metrics (never expose)
     restart: unless-stopped
 
   # Traces: services send OTLP to the collector, which forwards to Jaeger.
   otel-collector:
     image: otel/opentelemetry-collector-contrib:0.161.0
     volumes: ["./deploy/otel-collector/config.yaml:/etc/otelcol-contrib/config.yaml:ro"]
-    ports: ["4317:4317", "4318:4318"] # OTLP gRPC and HTTP, for services run on the host
+    ports: ["${BIND_ADDR:-127.0.0.1}:4317:4317", "${BIND_ADDR:-127.0.0.1}:4318:4318"] # OTLP gRPC and HTTP, for services run on the host
     depends_on: [jaeger]
     restart: unless-stopped
 
   # Jaeger UI: http://localhost:16686
   jaeger:
     image: jaegertracing/jaeger:2.21.0
-    ports: ["16686:16686"]
+    ports: ["${BIND_ADDR:-127.0.0.1}:16686:16686"]
     restart: unless-stopped
 
   inventory:
@@ -333,9 +340,9 @@ services:
       ADMIN_TOKEN: ${ADMIN_TOKEN:-dev-only-admin-token-change-me-0123456789}
     networks: [default, edge, valkey]
     ports:
-      - "8081:8080" # public API
-      - "9091:9090" # admin: metrics, health, pprof, operator API (never expose in production)
-      - "7071:7070" # internal gRPC API, for services run on the host (never expose in production)
+      - "${BIND_ADDR:-127.0.0.1}:8081:8080" # public API
+      - "${BIND_ADDR:-127.0.0.1}:9091:9090" # admin: metrics, health, pprof, operator API (never expose in production)
+      - "${BIND_ADDR:-127.0.0.1}:7071:7070" # internal gRPC API, for services run on the host (never expose in production)
     volumes:
       - ./.local/keys:/keys:ro
     depends_on:
@@ -376,8 +383,8 @@ services:
       ADMIN_TOKEN: ${ADMIN_TOKEN:-dev-only-admin-token-change-me-0123456789}
     networks: [default, edge, valkey]
     ports:
-      - "8082:8080" # public API
-      - "9092:9090" # admin: metrics, health, pprof, operator API (never expose in production)
+      - "${BIND_ADDR:-127.0.0.1}:8082:8080" # public API
+      - "${BIND_ADDR:-127.0.0.1}:9092:9090" # admin: metrics, health, pprof, operator API (never expose in production)
     volumes:
       - ./.local/keys:/keys:ro
     depends_on:
@@ -403,14 +410,14 @@ services:
   # address to the services. It has a fixed address on the edge network so
   # queue-svc can trust exactly it (TRUSTED_PROXIES).
   nginx:
-    image: nginx:1.30.5-alpine
+    image: nginx:1.30.9-alpine
     volumes:
       - ./deploy/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
       - ./deploy/nginx/edge-limits.conf:/etc/nginx/edge-limits.conf:ro
     networks:
       edge: { ipv4_address: 10.250.0.10 }
     ports:
-      - "${EDGE_PORT:-8088}:80"
+      - "${BIND_ADDR:-127.0.0.1}:${EDGE_PORT:-8088}:80"
     depends_on: [queue, inventory, booking, auth, web]
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/healthz"]
@@ -435,7 +442,7 @@ services:
       VALKEY_SENTINEL_MASTER: holdfast
     networks: [default, valkey]
     ports:
-      - "9097:9090" # admin: metrics, health, pprof (never expose in production)
+      - "${BIND_ADDR:-127.0.0.1}:9097:9090" # admin: metrics, health, pprof (never expose in production)
     depends_on:
       postgres: { condition: service_healthy }
       sentinel-1: { condition: service_healthy }
@@ -469,7 +476,7 @@ services:
     volumes:
       - ./deploy/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ./deploy/alerting:/etc/prometheus/rules:ro
-    ports: ["9090:9090"]
+    ports: ["${BIND_ADDR:-127.0.0.1}:9090:9090"]
     depends_on: [inventory, queue, alertmanager]
     restart: unless-stopped
 
@@ -480,7 +487,7 @@ services:
     command: ["--config.file=/etc/alertmanager/alertmanager.yml", "--storage.path=/alertmanager"]
     volumes:
       - ./deploy/alertmanager:/etc/alertmanager:ro
-    ports: ["9098:9093"]
+    ports: ["${BIND_ADDR:-127.0.0.1}:9098:9093"]
     restart: unless-stopped
 
   grafana:
@@ -491,7 +498,7 @@ services:
     volumes:
       - ./deploy/grafana/provisioning:/etc/grafana/provisioning:ro
       - ./deploy/grafana/dashboards:/var/lib/grafana/dashboards:ro
-    ports: ["3000:3000"]
+    ports: ["${BIND_ADDR:-127.0.0.1}:3000:3000"]
     depends_on: [prometheus]
     restart: unless-stopped
 
