@@ -4,17 +4,13 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useId, useState, type FormEvent } from "react";
 import { api } from "@/lib/api.ts";
 import { messageFor } from "@/lib/messages.ts";
+import { safeNext } from "@/lib/redirect.ts";
 import { requestCode, verifyCode } from "@/lib/session.ts";
 import { Button, Notice } from "@/components/ui";
 
 // The development build reads codes from the mock SMS inbox (auth-svc's
 // DEV_SMS_INBOX); a production build leaves the button out.
 const devInbox = process.env.NEXT_PUBLIC_DEV_INBOX === "1";
-
-/** Only same-site paths: never send a buyer to another site after sign-in. */
-function safeNext(next: string | null): string {
-  return next && next.startsWith("/") && !next.startsWith("//") ? next : "/";
-}
 
 function SignIn() {
   const router = useRouter();

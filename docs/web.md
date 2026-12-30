@@ -88,8 +88,10 @@ the booking until it is confirmed, cancelled or refunded.
   no-referrer` and `X-Frame-Options`.
 - The access token in `localStorage` is readable by scripts on this origin,
   so the policy above (no third-party scripts) matters; it lives 15 minutes.
-- After sign-in the page only returns to same-site paths (`next` must start
-  with a single `/`).
+- After sign-in the page only returns to a path on this site: `next` is
+  resolved the way a browser would (`safeNext`, `src/lib/redirect.ts`), so
+  `/\evil.example` or a path with a tab, which a browser takes to another
+  site, goes home instead (task 6.3, P69).
 
 ## Tests
 

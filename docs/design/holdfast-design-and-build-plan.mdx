@@ -1452,6 +1452,9 @@ Clients balance calls over every replica: they use `round_robin` over the addres
 | Multi-account scalping | One queue slot per verified identity; a per-user cap across holds and purchases; verified-only opening window | queue-svc, inventory-svc, booking-svc |
 | Agents grabbing the opening minutes | Role-based agent lockout window, mirroring the IRCTC rule | policy engine |
 | Token theft | 15-minute EdDSA access tokens; rotating refresh tokens with reuse detection; httpOnly, Secure, SameSite=Strict cookie | auth-svc |
+| Locking a buyer out of sign-in (someone who knows their number spends their code's guesses) | A code is usable only with the challenge cookie of the browser that asked for it, so its attempts are that browser's alone; per-address limits on code requests and guesses at the edge (task 6.3, P68). Residual: a stranger can still spend a phone's 5 codes an hour by asking for codes, which the per-address limit only slows | auth-svc, NGINX |
+| SMS pumping (bots having texts sent to costly numbers) | Codes only to the countries in `OTP_COUNTRY_CODES` (91 by default); per-phone and per-address limits (task 6.3, P70) | auth-svc, NGINX |
+| Open redirect after sign-in (a crafted `?next=` sending a buyer to a look-alike site) | `next` is resolved as a browser would and followed only if it stays on this origin (task 6.3, P69) | web app |
 | Replayed admission tokens or webhooks | Admission tokens: short-lived (capped at the buyer's session), bound to one user and event, with idempotent holds and the per-user cap; not single use, so retries work (decided in task 2.8). Webhooks: HMAC over timestamp plus body with a 5-minute tolerance, plus dedup | queue-svc, inventory-svc, payment-svc |
 | Reading someone else's booking (BOLA) | Ownership check on every read; 404 for non-owners | booking-svc |
 | Forged webhooks | HMAC-SHA256 with constant-time comparison; secret rotation | payment-svc |

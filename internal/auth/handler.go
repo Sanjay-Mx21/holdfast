@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/Sanjay-Mx21/holdfast/internal/platform/authn"
 	"github.com/Sanjay-Mx21/holdfast/internal/platform/httpx"
 )
@@ -17,6 +19,13 @@ import (
 // exception for http://localhost, so development needs no setting) and
 // scoped to /v1/auth.
 const RefreshCookie = "hf_refresh"
+
+// ChallengeCookie carries the ID of the code the browser asked for, set by
+// POST /v1/auth/otp/request and required by POST /v1/auth/otp/verify:
+// httpOnly, Secure, SameSite=Strict, scoped to /v1/auth/otp, and living as
+// long as the code. A code can only be used by the client that asked for it,
+// so nobody else can spend its attempts and lock the phone's owner out (P68).
+const ChallengeCookie = "hf_otp"
 
 // HandlerConfig tunes the HTTP layer.
 type HandlerConfig struct {
@@ -75,11 +84,11 @@ func (h *Handler) requestOTP(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteProblem(w, r, p)
 		return
 	}
-	err := h.svc.RequestOTP(r.Context(), req.Phone)
+	ch, err := h.svc.RequestOTP(r.Context(), req.Phone)
 	var limited *RateLimited
 	switch {
 	case errors.Is(err, ErrInvalidPhone):
-		httpx.WriteProblem(w, r, httpx.BadRequest("INVALID_PHONE", "phone must be E.164 (+919876543210) or a 10-digit Indian mobile number"))
+		httpx.WriteProblem(w, r, httpx.BadRequest("INVALID_PHONE", invalidPhoneDetail))
 	case errors.As(err, &limited):
 		secs := int(math.Ceil(limited.RetryAfter.Seconds()))
 		p := httpx.NewProblem(http.StatusTooManyRequests, "RATE_LIMITED", "too many codes requested for this number; try again later")
@@ -88,8 +97,28 @@ func (h *Handler) requestOTP(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		httpx.WriteProblem(w, r, httpx.Unavailable("could not send a code; try again", 5))
 	default:
+		http.SetCookie(w, &http.Cookie{
+			Name: ChallengeCookie, Value: ch.ID.String(), Path: "/v1/auth/otp",
+			Expires: ch.ExpiresAt, MaxAge: int(h.svc.cfg.CodeTTL.Seconds()),
+			HttpOnly: true, Secure: true, SameSite: http.SameSiteStrictMode,
+		})
 		httpx.WriteJSON(w, http.StatusAccepted, map[string]int{"expiresInSeconds": int(h.svc.cfg.CodeTTL.Seconds())})
 	}
+}
+
+const invalidPhoneDetail = "phone must be a mobile number in a country HoldFast sends codes to: E.164 (+919876543210) or a 10-digit Indian mobile number"
+
+// challengeOf reads the challenge cookie; uuid.Nil when there is none.
+func challengeOf(r *http.Request) uuid.UUID {
+	c, err := r.Cookie(ChallengeCookie)
+	if err != nil {
+		return uuid.Nil
+	}
+	id, err := uuid.Parse(c.Value)
+	if err != nil {
+		return uuid.Nil
+	}
+	return id
 }
 
 func (h *Handler) verifyOTP(w http.ResponseWriter, r *http.Request) {
@@ -98,15 +127,19 @@ func (h *Handler) verifyOTP(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteProblem(w, r, p)
 		return
 	}
-	sess, err := h.svc.VerifyOTP(r.Context(), req.Phone, req.Code)
+	sess, err := h.svc.VerifyOTP(r.Context(), challengeOf(r), req.Phone, req.Code)
 	switch {
 	case errors.Is(err, ErrInvalidPhone):
-		httpx.WriteProblem(w, r, httpx.BadRequest("INVALID_PHONE", "phone must be E.164 (+919876543210) or a 10-digit Indian mobile number"))
+		httpx.WriteProblem(w, r, httpx.BadRequest("INVALID_PHONE", invalidPhoneDetail))
 	case errors.Is(err, ErrInvalidCode):
-		httpx.WriteProblem(w, r, httpx.Unauthorized("INVALID_CODE", "the code is wrong, expired or used up; request a new one"))
+		httpx.WriteProblem(w, r, httpx.Unauthorized("INVALID_CODE", "the code is wrong, expired or used up, or was asked for in another browser; request a new one"))
 	case err != nil:
 		httpx.WriteProblem(w, r, httpx.Unavailable("could not sign in; try again", 2))
 	default:
+		http.SetCookie(w, &http.Cookie{
+			Name: ChallengeCookie, Value: "", Path: "/v1/auth/otp", MaxAge: -1,
+			HttpOnly: true, Secure: true, SameSite: http.SameSiteStrictMode,
+		})
 		h.writeSession(w, sess)
 	}
 }

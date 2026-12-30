@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/Sanjay-Mx21/holdfast/internal/auth"
@@ -46,6 +47,9 @@ type config struct {
 	OTPAttempts int           `env:"OTP_MAX_ATTEMPTS" envDefault:"5"`
 	OTPResend   time.Duration `env:"OTP_RESEND_AFTER" envDefault:"30s"`
 	OTPPerHour  int           `env:"OTP_MAX_PER_HOUR" envDefault:"5"`
+	// OTPCountryCodes are the calling codes codes are sent to (P70: every
+	// text costs money, and international ones far more).
+	OTPCountryCodes []string `env:"OTP_COUNTRY_CODES" envSeparator:"," envDefault:"91"`
 	// DevSMSInbox serves the mock SMS inbox at GET /v1/auth/dev/inbox, so the
 	// code can be read in development. Only in development and test (P71).
 	DevSMSInbox bool `env:"DEV_SMS_INBOX" envDefault:"false"`
@@ -67,6 +71,14 @@ func (c *config) Validate() error {
 	}
 	if c.OTPResend < time.Second || c.OTPPerHour < 1 || c.OTPPerHour > 60 {
 		errs = append(errs, errors.New("OTP_RESEND_AFTER must be at least 1s and OTP_MAX_PER_HOUR 1 to 60"))
+	}
+	if len(c.OTPCountryCodes) == 0 {
+		errs = append(errs, errors.New("OTP_COUNTRY_CODES must name at least one calling code, such as 91"))
+	}
+	for _, cc := range c.OTPCountryCodes {
+		if len(cc) < 1 || len(cc) > 3 || cc[0] == '0' || strings.Trim(cc, "0123456789") != "" {
+			errs = append(errs, fmt.Errorf("OTP_COUNTRY_CODES: %q is not a calling code (1 to 3 digits, no +)", cc))
+		}
 	}
 	if c.DevSMSInbox && !c.Service.AllowsDevSettings() {
 		errs = append(errs, errors.New("DEV_SMS_INBOX must not be enabled outside development and test: anyone could read sign-in codes"))
@@ -126,6 +138,7 @@ func run(ctx context.Context) error {
 	svc := auth.NewService(pool, auth.Config{
 		Pepper: []byte(cfg.PhonePepper), CodeTTL: cfg.OTPTTL, MaxAttempts: cfg.OTPAttempts,
 		ResendAfter: cfg.OTPResend, MaxPerHour: cfg.OTPPerHour, RefreshTTL: cfg.RefreshTTL,
+		CountryCodes: cfg.OTPCountryCodes,
 	}, inbox, authn.NewAccessIssuer(key, cfg.AccessTTL), auth.NewMetrics(reg), log)
 	var hcfg auth.HandlerConfig
 	if cfg.DevSMSInbox {
