@@ -64,7 +64,10 @@ Locally, `compose.yaml` runs PostgreSQL 18, Valkey 9.1 (a primary, a replica
 and three Sentinels, task 5.2), a one-shot migration
 job, Kafka 4.3 (KRaft, with a one-shot topic job and Redpanda Console),
 inventory-svc, queue-svc, booking-svc, payment-svc, mockpsp, the NGINX edge, Prometheus, Grafana, the
-OpenTelemetry Collector and Jaeger.
+OpenTelemetry Collector and Jaeger. Every host port is published on 127.0.0.1 only
+(`BIND_ADDR`, task 6.3, P73): the stack uses development passwords and open
+admin ports, so other machines must not reach it. `BIND_ADDR=0.0.0.0` opens
+them for a load generator on another machine (task 6.1).
 
 `make up-scaled REPLICAS=4` runs several replicas of queue-svc,
 inventory-svc and booking-svc (experiment E5). `compose.scale.yaml` removes

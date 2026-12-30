@@ -35,3 +35,23 @@ updates:
     groups:
       actions:
         patterns: ["*"]
+
+  # The web app (task 6.3): its npm packages and its image, kept current
+  # every week rather than only when a security advisory appears (the nginx
+  # base image had fallen two releases behind its security fixes).
+  - package-ecosystem: npm
+    directory: /web
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: chore
+    groups:
+      web-minor-and-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: docker
+    directory: /web
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: chore

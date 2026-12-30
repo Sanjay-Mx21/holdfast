@@ -225,7 +225,7 @@ Versions below are the current stable lines as of September 2026 (sources in sec
 | Load testing | **k6 v2** | Spike, soak, contention and polling scenarios with arrival-rate executors [14]. |
 | Fault injection (Phase 5) | **Toxiproxy** plus container kills | Latency, timeouts and partitions between services and dependencies. |
 | Kafka UI (Phase 3) | Redpanda Console | Inspect topics, consumer lag and messages. |
-| CI | GitHub Actions | Built: lint, `go test -race`, integration tests with E1, `govulncheck`, gitleaks, image builds. Planned: Buf checks (Phase 3), Trivy scans (Phase 6). |
+| CI | GitHub Actions | Built: lint, `go test -race`, integration tests with E1, `govulncheck`, gitleaks, image builds, Buf checks (Phase 3), Trivy scans of every image (task 6.3). |
 | Code quality | golangci-lint (built); `buf lint` and `buf breaking` (Phase 3) | Style and bug checks; protobuf backward-compatibility checks. |
 | Profiling | `net/http/pprof`, `go tool trace` | Find CPU and allocation hotspots before you publish performance numbers. |
 
@@ -1461,7 +1461,8 @@ Clients balance calls over every replica: they use `round_robin` over the addres
 | Forged events on the message bus (anyone who can write to Kafka) | A capture event is a claim: the saga confirms a booking only when payment-svc's own record of the intent backs it (`GetIntent`: the booking's intent, its amount, captured); refused events go to the dead-letter topic and page (`UnverifiedCapture`); the auditor's I6 counts confirmed bookings without a captured payment (task 6.3, P67) | booking-svc, payment-svc, auditor |
 | Data exposure | Phone stored as an HMAC plus last 4 digits; OTPs and refresh tokens stored hashed; least-privilege database roles | auth-svc, PostgreSQL |
 | A deployment running on development settings or public secrets | Development-only settings (`DEV_IDENTITY`, `DEV_SMS_INBOX`, `POW_DIFFICULTY=0`) are refused outside development and test, staging included; outside them, a secret that looks like one of the repository's placeholders (`dev-only`, `change-me`, `example`) stops the service starting (task 6.3, P71 and P72) | every service's configuration |
-| Supply-chain risk | Pinned images; distroless, non-root containers; `govulncheck`; Trivy; Dependabot or Renovate | CI |
+| The development stack reachable from the network (a shared Wi-Fi: PostgreSQL's development password, Valkey without one, plaintext Kafka, anonymous Grafana admin, pprof) | Compose publishes every port on 127.0.0.1 only (`BIND_ADDR`); a second machine for load tests is let in on purpose, for the run (task 6.3, P73) | `compose.yaml` |
+| Supply-chain risk | Pinned images; distroless, non-root containers; `govulncheck`; Trivy on every image in CI; actions pinned to commit SHAs; Dependabot for Go, Docker, Compose, Actions and the web app's npm packages (task 6.3, P74, P75) | CI |
 
 **Mapping to the OWASP API Security Top 10 (2023)** [8]:
 
@@ -1848,10 +1849,10 @@ ENTRYPOINT ["/app"]
 | `lint` | `gofmt` check, `go vet` with both build tags, golangci-lint v2.14.0, migration checks |
 | `unit` | `go test -race` |
 | `integration` | PostgreSQL 18 and Valkey 9.1.2 service containers; integration tests with the race detector; **E1 on every push**, with results uploaded as an artifact |
-| `security` | `govulncheck` and gitleaks secret scanning |
-| `images` | Builds the images for each service in the matrix (needs the three test jobs to pass) |
+| `security` | `govulncheck` (pinned version) and gitleaks secret scanning |
+| `images` | Builds the images for each service in the matrix (needs the three test jobs to pass), and scans each with Trivy: no fixable HIGH or CRITICAL vulnerability (task 6.3). The `web` job does the same for the web image |
 
-**Planned additions:** a k6 smoke test for the waiting room (Phase 2); `buf lint` and `buf breaking --against '.git#branch=main'`, and new services in the image matrix (Phase 3); a Trivy scan on every image (Phase 6). Branch protection and Dependabot are set up at M1.5.
+**Planned additions:** a k6 smoke test for the waiting room (Phase 2); `buf lint` and `buf breaking --against '.git#branch=main'`, and new services in the image matrix (Phase 3); a Trivy scan on every image (built in task 6.3). Branch protection and Dependabot are set up at M1.5. Every action is pinned to a commit SHA, with its version in a comment, so a moved tag cannot change what CI runs (task 6.3); Dependabot updates the pins.
 
 ### 16.5 Kubernetes and the public demo
 

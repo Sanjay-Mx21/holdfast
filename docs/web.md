@@ -98,7 +98,7 @@ the booking until it is confirmed, cancelled or refunded.
 | What | How |
 |---|---|
 | The solver against the server's hash vectors; the waiting-room logic (turns, jitter, rounding, durations, keys) | `npm test` (`node --test`), in CI |
-| Types, lint (Next.js core web vitals rules), the static export, the image | `npm run typecheck`, `npm run lint`, `npm run build`; CI job `web` |
+| Types, lint (Next.js core web vitals rules), the static export, the image and its Trivy scan (no fixable HIGH or CRITICAL vulnerability; the image upgrades its Alpine packages, task 6.3) | `npm run typecheck`, `npm run lint`, `npm run build`; CI job `web` |
 | A whole purchase in Chromium through the edge, with axe on each page | `EVENT=<id> npm run e2e` against `make up` (`web/e2e/`) |
 
 ## Configuration

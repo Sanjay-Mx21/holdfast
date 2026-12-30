@@ -86,6 +86,17 @@ security pass (task 6.3).
 - **No deployment on the repository's placeholder secrets** (P72): outside
   development and test, a secret containing `dev-only`, `change-me` or
   `example` (as `compose.yaml`'s fallbacks do) stops the service starting.
+- **The local stack listens on 127.0.0.1 only** (P73): every Compose port
+  was published on all interfaces, so PostgreSQL, Valkey, Kafka, Grafana
+  and the admin ports were reachable from the network. `BIND_ADDR=0.0.0.0`
+  opens them on purpose, for a load generator on another machine.
+- **Images scanned, nginx updated** (P74): the edge and the web image ran
+  nginx 1.30.5, with critical and high vulnerabilities. Both now run
+  nginx 1.30.9, the web image upgrades its Alpine packages, and CI scans
+  every image with Trivy (no fixable HIGH or CRITICAL). Dependabot now
+  covers the web app's npm packages and Dockerfile.
+- **CI's actions pinned** (P75): every action by commit SHA, and
+  govulncheck by version, so a moved tag cannot change what CI runs.
 
 ## [0.5.0] - 2026-10-21
 
