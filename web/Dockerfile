@@ -10,7 +10,7 @@ ARG NEXT_PUBLIC_DEV_INBOX=0
 ENV NEXT_PUBLIC_DEV_INBOX=$NEXT_PUBLIC_DEV_INBOX NEXT_TELEMETRY_DISABLED=1
 RUN npm run build
 
-FROM nginx:1.30.9-alpine
+FROM nginx:1.31.0-alpine
 # Alpine packages fixed since the image was built (busybox, for one), so
 # the Trivy scan in CI finds nothing fixable (task 6.3).
 RUN apk upgrade --no-cache
