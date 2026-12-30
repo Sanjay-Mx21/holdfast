@@ -6,6 +6,11 @@
 // deadline and bounded retries of UNAVAILABLE, which is safe because every
 // HoldFast RPC is idempotent.
 //
+// Calls are balanced over every replica: clients use round_robin over the
+// addresses DNS returns for the target, and servers end each connection
+// after MaxConnectionAge so that clients resolve again and find replicas
+// started since they connected.
+//
 // Errors are gRPC statuses with a google.rpc.ErrorInfo detail whose reason
 // is a stable, machine-readable code (Error, Reason).
 //

@@ -17,6 +17,8 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
+	"google.golang.org/grpc/resolver"
+	"google.golang.org/grpc/resolver/manual"
 	"google.golang.org/grpc/test/bufconn"
 
 	inventoryv1 "github.com/Sanjay-Mx21/holdfast/internal/gen/holdfast/inventory/v1"
@@ -45,7 +47,8 @@ type rig struct {
 	other   *authn.ServiceTokenSource
 }
 
-func newRig(t *testing.T) *rig {
+// newRig starts one server; tweak, if given, adjusts its configuration.
+func newRig(t *testing.T, tweak ...func(*ServerConfig)) *rig {
 	t.Helper()
 	key := func() ed25519.PrivateKey { _, k, _ := ed25519.GenerateKey(rand.Reader); return k }
 	bookingKey, auditorKey := key(), key()
@@ -61,9 +64,13 @@ func newRig(t *testing.T) *rig {
 		booking: authn.NewServiceTokenSource(bookingKey, "booking", "inventory"),
 		other:   authn.NewServiceTokenSource(auditorKey, "auditor", "inventory"),
 	}
-	srv := NewServer(ServerConfig{Verifier: v, Allow: map[string][]string{
+	cfg := ServerConfig{Verifier: v, Allow: map[string][]string{
 		inventoryv1.InventoryService_GetHold_FullMethodName: {"booking"},
-	}}, r.reg, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	}}
+	for _, f := range tweak {
+		f(&cfg)
+	}
+	srv := NewServer(cfg, r.reg, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	inventoryv1.RegisterInventoryServiceServer(srv, r.fake)
 	ln := bufconn.Listen(1 << 20)
 	go func() { _ = srv.Serve(ln) }()
@@ -196,6 +203,81 @@ func TestUnavailableIsRetriedWithinBounds(t *testing.T) {
 	_, err = r.client(t, r.booking, 3).GetHold(context.Background(), &inventoryv1.GetHoldRequest{})
 	if Reason(err) != "HOLD_NOT_FOUND" || r.fake.calls.Load() != 1 {
 		t.Fatalf("NOT_FOUND: %v after %d calls, want one call", err, r.fake.calls.Load())
+	}
+}
+
+// TestCallsReachEveryReplica checks the client's round_robin policy: with
+// two replicas behind one name, both get calls. gRPC's default policy,
+// pick_first, sends every call to the first replica it reaches.
+func TestCallsReachEveryReplica(t *testing.T) {
+	_, key, _ := ed25519.GenerateKey(rand.Reader)
+	v := authn.NewServiceVerifier("inventory", map[string]ed25519.PublicKey{
+		"booking": key.Public().(ed25519.PublicKey),
+	}, time.Second)
+	allow := map[string][]string{inventoryv1.InventoryService_GetHold_FullMethodName: {"booking"}}
+	quiet := slog.New(slog.NewTextHandler(io.Discard, nil))
+	replicas := map[string]*fakeInventory{}
+	listeners := map[string]*bufconn.Listener{}
+	for _, addr := range []string{"replica-1", "replica-2"} {
+		fake := &fakeInventory{getHold: func(context.Context) (*inventoryv1.GetHoldResponse, error) {
+			return &inventoryv1.GetHoldResponse{}, nil
+		}}
+		srv := NewServer(ServerConfig{Verifier: v, Allow: allow}, prometheus.NewRegistry(), quiet)
+		inventoryv1.RegisterInventoryServiceServer(srv, fake)
+		ln := bufconn.Listen(1 << 20)
+		go func() { _ = srv.Serve(ln) }()
+		t.Cleanup(srv.Stop)
+		replicas[addr], listeners[addr] = fake, ln
+	}
+
+	// A resolver that returns both replicas for one name, as Compose's DNS
+	// does for a scaled service.
+	res := manual.NewBuilderWithScheme("replicas")
+	res.InitialState(resolver.State{Addresses: []resolver.Address{{Addr: "replica-1"}, {Addr: "replica-2"}}})
+	conn, err := Dial(ClientConfig{Target: res.Scheme() + ":///inventory", Tokens: authn.NewServiceTokenSource(key, "booking", "inventory"),
+		MaxAttempts: 1, Options: []grpc.DialOption{grpc.WithResolvers(res),
+			grpc.WithContextDialer(func(ctx context.Context, addr string) (net.Conn, error) { return listeners[addr].DialContext(ctx) })}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	c := inventoryv1.NewInventoryServiceClient(conn)
+
+	// Until both connections are up, round_robin uses the one that is. Keep
+	// calling until each replica has answered, within a generous bound.
+	deadline := time.Now().Add(5 * time.Second)
+	for replicas["replica-1"].calls.Load() == 0 || replicas["replica-2"].calls.Load() == 0 {
+		if time.Now().After(deadline) {
+			t.Fatalf("calls: replica-1 %d, replica-2 %d; want both replicas used",
+				replicas["replica-1"].calls.Load(), replicas["replica-2"].calls.Load())
+		}
+		if _, err := c.GetHold(context.Background(), &inventoryv1.GetHoldRequest{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// TestServerEndsOldConnections checks MaxConnectionAge: the server ends a
+// connection once it is old enough, and the client connects again (and so
+// resolves the name again) without failing a call.
+func TestServerEndsOldConnections(t *testing.T) {
+	r := newRig(t, func(c *ServerConfig) { c.MaxConnectionAge = 100 * time.Millisecond })
+	var dials atomic.Int64
+	dial := r.dialer
+	r.dialer = func(ctx context.Context, addr string) (net.Conn, error) {
+		dials.Add(1)
+		return dial(ctx, addr)
+	}
+	c := r.client(t, r.booking, 3)
+	deadline := time.Now().Add(5 * time.Second)
+	for dials.Load() < 2 {
+		if time.Now().After(deadline) {
+			t.Fatalf("%d connection(s) in 5 s; want the server to end the first after 100 ms", dials.Load())
+		}
+		if _, err := c.GetHold(context.Background(), &inventoryv1.GetHoldRequest{}); err != nil {
+			t.Fatalf("a call failed while the connection was replaced: %v", err)
+		}
+		time.Sleep(20 * time.Millisecond)
 	}
 }
 

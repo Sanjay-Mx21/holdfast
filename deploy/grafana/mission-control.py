@@ -116,8 +116,8 @@ add(series("Queue size and admittedUpTo", [(f'max by (event) (holdfast_queue_siz
 
 # Row 2: the sale -----------------------------------------------------------
 row("The sale: units, holds, bookings, payments")
-add(stat("Units available", [(f'sum(holdfast_inventory_available{EV})', "")], 0, 6,
-         desc="Units neither held nor sold, as inventory-svc last saw them."),
+add(stat("Units available", [(f'sum(max by (event) (holdfast_inventory_available{EV}))', "")], 0, 6,
+         desc="Units neither held nor sold, as inventory-svc last saw them (the highest any replica reports, per event)."),
     stat("Holds per second", [('sum(rate(holdfast_holds_total{result="held"}[1m]))', "")], 6, 6, unit="reqps"),
     stat("Bookings confirmed", [('sum(increase(holdfast_booking_saga_outcomes_total{status="CONFIRMED"}[$__range]))', "")], 12, 6,
          desc="Bookings the saga confirmed in the dashboard's time range.", decimals=0),

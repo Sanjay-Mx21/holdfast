@@ -80,6 +80,12 @@ up: keys ## Start the whole local stack (migrations run automatically)
 	@# only; restart them so a changed scrape config, dashboard or route loads.
 	docker compose restart prometheus grafana nginx
 
+REPLICAS ?= 2
+up-scaled: keys ## Start the stack with REPLICAS replicas of queue-, inventory- and booking-svc (E5): make up-scaled REPLICAS=4
+	docker compose -f compose.yaml -f compose.scale.yaml up -d --build \
+		--scale queue=$(REPLICAS) --scale inventory=$(REPLICAS) --scale booking=$(REPLICAS)
+	docker compose restart prometheus grafana nginx
+
 down: ## Stop the stack (keeps data volumes)
 	docker compose down
 
@@ -129,4 +135,4 @@ drill-rb4: ## Drill RB-4: a refund the provider's outage defeated, made by hand 
 docker: ## Build container images for the deployable binaries
 	@for s in $(IMAGES); do docker build --build-arg SERVICE=$$s --build-arg VERSION=$(VERSION) --build-arg COMMIT=$(COMMIT) -t holdfast/$$s:$(VERSION) . || exit 1; done
 
-.PHONY: help deps deps-upgrade tools fmt vet lint test itest cover build keys infra up down clean migrate event token run-inventory e1 fairness-e6 load-e2 drill-valkey chaos-e3 chaos-e4 drill-rb5 drill-rb4 topics gen docker
+.PHONY: help deps deps-upgrade tools fmt vet lint test itest cover build keys infra up up-scaled down clean migrate event token run-inventory e1 fairness-e6 load-e2 drill-valkey chaos-e3 chaos-e4 drill-rb5 drill-rb4 topics gen docker

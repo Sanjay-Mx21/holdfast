@@ -1299,8 +1299,11 @@ Mismatches are counted in `holdfast_recon_mismatch_total`. The money-safety SLO 
 proxy_cache_path /var/cache/nginx/status keys_zone=status:10m max_size=64m inactive=30s use_temp_path=off;
 limit_req_zone $binary_remote_addr zone=per_ip:20m rate=10r/s;
 
+resolver 127.0.0.11 valid=5s ipv6=off;   # Docker's DNS: every replica, read again every 5 s
+
 upstream queue_svc {
-  server queue-svc:8080;
+  zone queue_svc 64k;                     # shared memory for the addresses resolve finds
+  server queue:8080 resolve;
   keepalive 64;
 }
 
@@ -1435,6 +1438,8 @@ message CreateIntentResponse { string intent_id = 1; string checkout_url = 2; }
 ```
 
 Every gRPC call carries a deadline (for example 800 ms) and trace context. Servers check `ctx.Err()` before doing expensive work, so abandoned requests stop consuming resources.
+
+Clients balance calls over every replica: they use `round_robin` over the addresses DNS returns for the service (gRPC's default, `pick_first`, would send every call to one replica), and servers end each connection after 30 seconds (`MaxConnectionAge`), so clients resolve the name again and reach replicas added since they connected.
 
 ---
 
@@ -1779,6 +1784,7 @@ Topics are created explicitly by `make topics`, because auto-creation is disable
 | `make build` | Binaries into `./bin` |
 | `make keys` | Dev admission-token key pair in `.local/keys` |
 | `make infra`, `make up`, `make down`, `make clean` | Compose lifecycle |
+| `make up-scaled REPLICAS=4` | The stack with several replicas of queue-svc, inventory-svc and booking-svc (`compose.scale.yaml`, for E5) |
 | `make migrate` | Applies migrations to the local database |
 | `make event`, `make token` | Creates and provisions an event; mints a dev admission token |
 | `make run-inventory` | Runs inventory-svc on the host using `.env` |
@@ -2167,7 +2173,7 @@ The dates are illustrative. The gates are not.
 
 **Tasks, in order:**
 
-- [ ] 6.1 **Scale.** The final k6 matrix and E5 scale-out (1, 2 and 4 instances); pprof-driven optimisation (pipelining, pool sizing, batching). *Includes E2 at the design load (50,000 users polling every 3 s) with k6 on a separate machine, and the join p99 SLO, deferred from M2 on 2026-10-02.*
+- [ ] 6.1 **Scale.** The final k6 matrix and E5 scale-out (1, 2 and 4 instances); pprof-driven optimisation (pipelining, pool sizing, batching). *Includes E2 at the design load (50,000 users polling every 3 s) with k6 on a separate machine, and the join p99 SLO, deferred from M2 on 2026-10-02. Prepared on 2026-12-10, after a design review: the stack can run replicas (`make up-scaled REPLICAS=4`), and every replica is reached, scraped and within PostgreSQL's connection budget (P61 to P65 in the progress log).*
 - [ ] 6.2 **Results.** A results README with hardware and method; the capacity model (section 3) updated with measured numbers.
 - [ ] 6.3 **Security pass.** A Trivy image scan in CI, `govulncheck`, a review of the section 11 threat model, and dependency upgrades (`make deps-upgrade`, then every test and experiment).
 - [ ] 6.4 **Packaging.** Every ADR complete; the architecture diagram; demo video v2; two blog posts (for example "How I proved zero oversells" and "Surviving lost payment webhooks").

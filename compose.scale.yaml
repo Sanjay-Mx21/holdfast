@@ -1,0 +1,34 @@
+# Scale-out mode: several replicas of queue-svc, inventory-svc and
+# booking-svc, as experiment E5 (task 6.1) needs. Use it on top of
+# compose.yaml:
+#
+#   make up-scaled REPLICAS=4
+#
+# which runs
+#
+#   docker compose -f compose.yaml -f compose.scale.yaml up -d --build \
+#     --scale queue=4 --scale inventory=4 --scale booking=4
+#
+# A host port can be published by one container only, so a second replica
+# of a service that publishes one cannot start. This file removes those
+# three services' host ports. In this mode:
+#
+#   - buyers' traffic goes through the edge, http://localhost:8088, which
+#     spreads it over the replicas (deploy/nginx/nginx.conf);
+#   - service-to-service gRPC calls are spread over the replicas too
+#     (internal/platform/grpcx);
+#   - metrics come from Prometheus, http://localhost:9090, which scrapes
+#     every replica: one replica's /metrics shows only its share;
+#   - scripts that read a service's host port (loadtest/e2/run.sh,
+#     chaos/e3.sh, chaos/e4.sh, chaos/drill-rb5.sh) assume one replica of
+#     each service: run them with compose.yaml alone (make up).
+#
+# Every replica must fit PostgreSQL's connection budget: see
+# POSTGRES_MAX_CONNS in compose.yaml and docs/architecture.md.
+services:
+  queue:
+    ports: !reset []
+  inventory:
+    ports: !reset []
+  booking:
+    ports: !reset []

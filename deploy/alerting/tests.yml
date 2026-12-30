@@ -73,6 +73,44 @@ tests:
               description: "Prometheus cannot scrape booking:9090: the process is down or its admin port unreachable."
               runbook: docs/runbooks/alerts.md
 
+  # Prometheus finds the services through DNS, one target per replica.
+  # booking-svc's only replica stops: its target, and its up series, go
+  # away (a stale marker), so ServiceMissing reports it and ServiceDown
+  # cannot. queue-svc runs two replicas and loses one: nothing fires.
+  - interval: 15s
+    input_series:
+      - series: 'up{job="inventory", instance="10.0.0.2:9090"}'
+        values: '1x10'
+      - series: 'up{job="queue", instance="10.0.0.3:9090"}'
+        values: '1x10'
+      - series: 'up{job="queue", instance="10.0.0.4:9090"}'
+        values: '1 1 1 stale'
+      - series: 'up{job="booking", instance="10.0.0.5:9090"}'
+        values: '1 1 1 stale'
+      - series: 'up{job="payment", instance="10.0.0.6:9090"}'
+        values: '1x10'
+      - series: 'up{job="mockpsp", instance="10.0.0.7:9090"}'
+        values: '1x10'
+      - series: 'up{job="auth", instance="10.0.0.8:9090"}'
+        values: '1x10'
+      - series: 'up{job="auditor", instance="10.0.0.9:9090"}'
+        values: '1x10'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: ServiceMissing
+        exp_alerts: []
+      - eval_time: 2m
+        alertname: ServiceMissing
+        exp_alerts:
+          - exp_labels: { severity: page, job: booking }
+            exp_annotations:
+              summary: "booking has no replica running"
+              description: "Prometheus finds no booking container to scrape: every replica has stopped, or none was started."
+              runbook: docs/runbooks/alerts.md
+      - eval_time: 2m
+        alertname: ServiceDown
+        exp_alerts: []
+
   - interval: 15s
     input_series:
       - series: 'holdfast_outbox_lag_seconds{schema="payment", job="payment"}'

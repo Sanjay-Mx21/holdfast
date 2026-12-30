@@ -15,29 +15,53 @@ alerting:
         - targets: ["alertmanager:9093"]
 
 scrape_configs:
+  # HoldFast's services, found through Docker's DNS: a service's name
+  # resolves to the address of every replica it runs (make up-scaled), and
+  # each replica is scraped as its own target. A fixed target such as
+  # inventory:9090 would reach one replica per scrape, chosen by DNS, and
+  # mix their counters. A service with no replica running drops out of the
+  # targets rather than showing up == 0: ServiceMissing covers that.
   - job_name: inventory
-    static_configs:
-      - targets: ["inventory:9090"]
+    dns_sd_configs:
+      - names: [inventory]
+        type: A
+        port: 9090
+        refresh_interval: 5s
 
   - job_name: queue
-    static_configs:
-      - targets: ["queue:9090"]
+    dns_sd_configs:
+      - names: [queue]
+        type: A
+        port: 9090
+        refresh_interval: 5s
 
   - job_name: booking
-    static_configs:
-      - targets: ["booking:9090"]
+    dns_sd_configs:
+      - names: [booking]
+        type: A
+        port: 9090
+        refresh_interval: 5s
 
   - job_name: payment
-    static_configs:
-      - targets: ["payment:9090"]
+    dns_sd_configs:
+      - names: [payment]
+        type: A
+        port: 9090
+        refresh_interval: 5s
 
   - job_name: mockpsp
-    static_configs:
-      - targets: ["mockpsp:9090"]
+    dns_sd_configs:
+      - names: [mockpsp]
+        type: A
+        port: 9090
+        refresh_interval: 5s
 
   - job_name: auth
-    static_configs:
-      - targets: ["auth:9090"]
+    dns_sd_configs:
+      - names: [auth]
+        type: A
+        port: 9090
+        refresh_interval: 5s
 
   # Saturation of the stores (task 4.6, the mission-control dashboard).
   # Both Valkey nodes (task 5.2), through redis_exporter's multi-target
@@ -61,5 +85,8 @@ scrape_configs:
 
   # The invariant auditor (task 5.1): holdfast_invariant_violations.
   - job_name: auditor
-    static_configs:
-      - targets: ["auditor:9090"]
+    dns_sd_configs:
+      - names: [auditor]
+        type: A
+        port: 9090
+        refresh_interval: 5s

@@ -10,6 +10,12 @@ name: holdfast
 services:
   postgres:
     image: postgres:18
+    # 300 connections. The services' pools (POSTGRES_MAX_CONNS, per replica)
+    # take at most 58 with one replica each, and 130 with four replicas of
+    # queue-svc and booking-svc (make up-scaled REPLICAS=4); the rest is for
+    # tools run from the host, such as make e1 (up to 64) and make itest.
+    # The budget: docs/architecture.md, section 6.
+    command: ["postgres", "-c", "max_connections=300"]
     environment:
       POSTGRES_USER: holdfast
       POSTGRES_PASSWORD: holdfast
@@ -199,6 +205,7 @@ services:
       ACCESS_JWKS_URL: http://auth:8080/.well-known/jwks.json # buyers sign in with auth-svc
       DEV_IDENTITY: ${DEV_IDENTITY:-false} # true: X-Dev-User-Id also works (development, load tests)
       POSTGRES_DSN: postgres://holdfast:holdfast@postgres:5432/holdfast?sslmode=disable
+      POSTGRES_MAX_CONNS: "20" # per replica: requests, the saga, the outbox relay and deadline scans (connection budget: docs/architecture.md, section 6)
       INVENTORY_GRPC_ADDR: inventory:7070
       SERVICE_PRIVATE_KEY_FILE: /keys/booking.key
       PAYMENT_GRPC_ADDR: payment:7070
@@ -229,6 +236,7 @@ services:
       ENVIRONMENT: development
       LOG_FORMAT: text
       POSTGRES_DSN: postgres://holdfast:holdfast@postgres:5432/holdfast?sslmode=disable
+      POSTGRES_MAX_CONNS: "10" # per replica (connection budget: docs/architecture.md, section 6)
       SIGNING_KEY_FILE: /keys/auth.key
       PHONE_PEPPER: ${PHONE_PEPPER:-dev-only-phone-pepper-change-me-in-any-real-deployment}
       DEV_SMS_INBOX: "true" # GET /v1/auth/dev/inbox shows the code; never in production
@@ -254,6 +262,7 @@ services:
       ENVIRONMENT: development
       LOG_FORMAT: text
       POSTGRES_DSN: postgres://holdfast:holdfast@postgres:5432/holdfast?sslmode=disable
+      POSTGRES_MAX_CONNS: "20" # per replica: intents, webhooks, the poller, the reconciler and the outbox relay (budget: docs/architecture.md, section 6)
       GRPC_TRUSTED_CALLERS: booking=/keys/booking.pub,queue=/keys/queue.pub # queue-svc reads the provider's pressure
       PSP_BASE_URL: http://mockpsp:8080
       PSP_API_KEY: ${PSP_API_KEY:-dev-only-psp-api-key}
@@ -349,6 +358,7 @@ services:
       ACCESS_JWKS_URL: http://auth:8080/.well-known/jwks.json # buyers sign in with auth-svc
       DEV_IDENTITY: ${DEV_IDENTITY:-false} # true: X-Dev-User-Id also works (development, load tests)
       POSTGRES_DSN: postgres://holdfast:holdfast@postgres:5432/holdfast?sslmode=disable # admission leader election
+      POSTGRES_MAX_CONNS: "4" # per replica: one held for the admission leaders' advisory locks, the rest for readiness (budget: docs/architecture.md, section 6)
       ADMISSION_PRIVATE_KEY_FILE: /keys/admission.key # signs admission tokens (dev key from make keys)
       TRUSTED_PROXIES: 10.250.0.10/32 # only the edge's X-Forwarded-For is believed
       # Admission leaders read inventory's units left over gRPC (P17): open
@@ -420,6 +430,7 @@ services:
       ENVIRONMENT: development
       LOG_FORMAT: text
       POSTGRES_DSN: postgres://holdfast:holdfast@postgres:5432/holdfast?sslmode=disable
+      POSTGRES_MAX_CONNS: "4" # the checks run one at a time (connection budget: docs/architecture.md, section 6)
       VALKEY_ADDRS: 10.251.0.21:26379,10.251.0.22:26379,10.251.0.23:26379 # the Sentinels
       VALKEY_SENTINEL_MASTER: holdfast
     networks: [default, valkey]
