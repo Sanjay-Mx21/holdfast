@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math/big"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -60,6 +61,19 @@ type Config struct {
 	// RefreshTTL is the life of a refresh token; every rotation starts a new
 	// one (30 days).
 	RefreshTTL time.Duration
+	// CountryCodes are the calling codes HoldFast sends codes to, without the
+	// "+" ("91"). Every text costs money, and international ones far more, so
+	// a bot must not be able to send them anywhere (SMS pumping, P70). Empty
+	// allows every country.
+	CountryCodes []string
+}
+
+// Challenge is a code sent to a phone. Its ID goes to the client that asked
+// for it, in an httpOnly cookie, and only that client can use the code
+// (P68).
+type Challenge struct {
+	ID        uuid.UUID
+	ExpiresAt time.Time
 }
 
 // Session is what a sign-in or a refresh returns.
@@ -91,22 +105,42 @@ func NewService(pool *pgxpool.Pool, cfg Config, sms Sender, access *authn.Access
 	return &Service{pool: pool, q: authdb.New(pool), cfg: cfg, sms: sms, access: access, m: m, log: log, now: time.Now}
 }
 
-// RequestOTP sends a fresh code to phone. Within the limits (one per
-// ResendAfter, MaxPerHour per hour) it always succeeds the same way, whether
-// or not the phone belongs to a user, so the endpoint reveals nothing.
-func (s *Service) RequestOTP(ctx context.Context, rawPhone string) error {
+// phone normalises rawPhone and checks that HoldFast sends codes to its
+// country.
+func (s *Service) phone(rawPhone string) (string, error) {
 	phone, err := NormalizePhone(rawPhone)
+	if err != nil || len(s.cfg.CountryCodes) == 0 {
+		return phone, err
+	}
+	for _, cc := range s.cfg.CountryCodes {
+		if strings.HasPrefix(phone, "+"+cc) {
+			return phone, nil
+		}
+	}
+	return "", ErrInvalidPhone
+}
+
+// RequestOTP sends a fresh code to phone and returns its challenge, which
+// only the caller learns: the code can be used only with it. Within the
+// limits (one per ResendAfter, MaxPerHour per hour) it always succeeds the
+// same way, whether or not the phone belongs to a user, so the endpoint
+// reveals nothing.
+func (s *Service) RequestOTP(ctx context.Context, rawPhone string) (Challenge, error) {
+	phone, err := s.phone(rawPhone)
 	if err != nil {
 		s.m.otp("invalid_phone")
-		return err
+		return Challenge{}, err
 	}
 	ph := s.mac("phone", phone)
 	code, err := sixDigits()
 	if err != nil {
-		return err
+		return Challenge{}, err
 	}
+	// The ID is the challenge's capability: UUIDv7 carries 74 random bits
+	// from crypto/rand, too many to guess.
 	id := uuid.Must(uuid.NewV7())
 	now := s.now()
+	ch := Challenge{ID: id, ExpiresAt: now.Add(s.cfg.CodeTTL)}
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		q := s.q.WithTx(tx)
 		if err := q.LockPhone(ctx, int64(binary.BigEndian.Uint64(ph))); err != nil { //nolint:gosec // a lock key: the bit pattern is what matters
@@ -123,43 +157,45 @@ func (s *Service) RequestOTP(ctx context.Context, rawPhone string) error {
 			return &RateLimited{RetryAfter: max(recent.Oldest.Add(time.Hour).Sub(now), time.Second)}
 		}
 		return q.InsertChallenge(ctx, authdb.InsertChallengeParams{
-			ID: id, PhoneHmac: ph, CodeHash: s.codeHash(id, code), ExpiresAt: now.Add(s.cfg.CodeTTL),
+			ID: id, PhoneHmac: ph, CodeHash: s.codeHash(id, code), ExpiresAt: ch.ExpiresAt,
 		})
 	})
 	var limited *RateLimited
 	if errors.As(err, &limited) {
 		s.m.otp("rate_limited")
-		return err
+		return Challenge{}, err
 	}
 	if err != nil {
 		s.m.otp("error")
-		return fmt.Errorf("auth: record code: %w", err)
+		return Challenge{}, fmt.Errorf("auth: record code: %w", err)
 	}
 	text := fmt.Sprintf("Your HoldFast code is %s. It expires in %d minutes. Never share it.", code, int(s.cfg.CodeTTL.Minutes()))
 	if err := s.sms.Send(ctx, phone, text); err != nil {
 		s.m.otp("error")
-		return fmt.Errorf("auth: send code: %w", err)
+		return Challenge{}, fmt.Errorf("auth: send code: %w", err)
 	}
 	s.m.otp("sent")
-	return nil
+	return ch, nil
 }
 
-// VerifyOTP checks code against the phone's latest open code. A correct
-// code signs the user in (creating the user the first time) and starts a new
-// refresh-token family. Every guess counts, right or wrong.
-func (s *Service) VerifyOTP(ctx context.Context, rawPhone, code string) (Session, error) {
-	phone, err := NormalizePhone(rawPhone)
+// VerifyOTP checks code against challenge, which must be the phone's and
+// still open. A correct code signs the user in (creating the user the first
+// time) and starts a new refresh-token family. Every guess counts, right or
+// wrong, against that challenge only: a stranger guessing codes for the
+// phone cannot use up its owner's attempts (P68).
+func (s *Service) VerifyOTP(ctx context.Context, challenge uuid.UUID, rawPhone, code string) (Session, error) {
+	phone, err := s.phone(rawPhone)
 	if err != nil {
 		return Session{}, err
 	}
-	if !validCode(code) {
+	if !validCode(code) || challenge == uuid.Nil {
 		s.m.verify("invalid")
 		return Session{}, ErrInvalidCode
 	}
 	ph := s.mac("phone", phone)
 	// The attempt is taken in its own statement, outside any transaction, so
 	// a wrong guess is counted even though the sign-in fails.
-	ch, err := s.q.TakeAttempt(ctx, authdb.TakeAttemptParams{PhoneHmac: ph, MaxAttempts: int16(s.cfg.MaxAttempts)}) //nolint:gosec // validated in config
+	ch, err := s.q.TakeAttempt(ctx, authdb.TakeAttemptParams{ID: challenge, PhoneHmac: ph, MaxAttempts: int16(s.cfg.MaxAttempts)}) //nolint:gosec // validated in config
 	if errors.Is(err, pgx.ErrNoRows) {
 		s.m.verify("invalid")
 		return Session{}, ErrInvalidCode

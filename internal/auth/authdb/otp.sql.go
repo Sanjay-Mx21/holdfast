@@ -88,18 +88,14 @@ func (q *Queries) RecentChallenges(ctx context.Context, arg RecentChallengesPara
 }
 
 const takeAttempt = `-- name: TakeAttempt :one
-UPDATE auth.otp_challenges AS o SET attempts = o.attempts + 1
-WHERE o.id = (
-    SELECT c.id FROM auth.otp_challenges AS c
-    WHERE c.phone_hmac = $1 AND c.consumed_at IS NULL AND c.expires_at > now()
-    ORDER BY c.created_at DESC
-    LIMIT 1
-  )
-  AND o.attempts < $2::smallint AND o.consumed_at IS NULL AND o.expires_at > now()
-RETURNING o.id, o.code_hash, o.attempts
+UPDATE auth.otp_challenges SET attempts = attempts + 1
+WHERE id = $1 AND phone_hmac = $2
+  AND attempts < $3::smallint AND consumed_at IS NULL AND expires_at > now()
+RETURNING id, code_hash, attempts
 `
 
 type TakeAttemptParams struct {
+	ID          uuid.UUID
 	PhoneHmac   []byte
 	MaxAttempts int16
 }
@@ -110,11 +106,14 @@ type TakeAttemptRow struct {
 	Attempts int16
 }
 
-// Counts one guess against the phone's latest open challenge, in one
-// statement: concurrent guesses each take an attempt, and none is allowed
-// past the limit. No row: no open challenge, or no attempts left.
+// Counts one guess against the challenge the client holds (the challenge
+// cookie auth-svc set when it sent the code), in one statement: concurrent
+// guesses each take an attempt, and none is allowed past the limit. Only
+// the client that asked for the code can spend its attempts, so someone who
+// knows the phone number cannot lock its owner out (task 6.3, P68). No row:
+// no such open challenge for the phone, or no attempts left.
 func (q *Queries) TakeAttempt(ctx context.Context, arg TakeAttemptParams) (TakeAttemptRow, error) {
-	row := q.db.QueryRow(ctx, takeAttempt, arg.PhoneHmac, arg.MaxAttempts)
+	row := q.db.QueryRow(ctx, takeAttempt, arg.ID, arg.PhoneHmac, arg.MaxAttempts)
 	var i TakeAttemptRow
 	err := row.Scan(&i.ID, &i.CodeHash, &i.Attempts)
 	return i, err

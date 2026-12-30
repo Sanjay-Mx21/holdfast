@@ -68,6 +68,17 @@ security pass (task 6.3).
   refused for good: counted (`unverified_capture`), logged, sent to the
   dead-letter topic, and the booking is left as it was. Without
   `PAYMENT_GRPC_ADDR`, booking-svc now refuses every capture.
+- **Nobody can lock a buyer out of sign-in** (P68): wrong guesses counted
+  against the phone's latest code, so anyone who knew the number could use
+  it up. A code now works only with the challenge cookie (`hf_otp`,
+  httpOnly) of the browser that asked for it, and the edge allows 10
+  guesses a minute per address.
+- **No open redirect after sign-in** (P69): `?next=/\evil.example` and
+  paths with a tab passed the sign-in page's check and took the browser to
+  another site. `next` is now resolved as a browser would and followed only
+  on this site.
+- **Codes go only to allowed countries** (P70): `OTP_COUNTRY_CODES` (91 by
+  default) stops bots having texts sent to costly international numbers.
 
 ## [0.5.0] - 2026-10-21
 
