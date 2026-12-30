@@ -44,6 +44,10 @@ Preparing the stack to run several replicas of a service, as experiment E5
   (`POSTGRES_MAX_CONNS`: booking-svc and payment-svc 20, auth-svc 10,
   queue-svc and the auditor 4), PostgreSQL allows 300, and the budget is in
   `docs/architecture.md`.
+- **Two vulnerable dependencies updated** (P66, #135):
+  `github.com/klauspost/compress` v1.20.2 for GO-2026-6865 and
+  `golang.org/x/net` v0.64.0 for GO-2026-7051 and GO-2026-7052, which
+  failed CI's security job on every pull request.
 
 ## [0.5.0] - 2026-10-21
 
